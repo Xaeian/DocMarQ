@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from PIL import Image, features
 from docmarq.paper import md_to_docx as paper_md_to_docx
-from docmarq.legal import md_to_docx, LegalStyle, lang_style, LANG_PRESETS
+from docmarq import DOCX
+from docmarq.legal import md_to_docx, md_into, LegalStyle, lang_style, LANG_PRESETS
 from conftest import MARGIN, NS, docx_xml
 
 LETTER = """---
@@ -121,7 +122,7 @@ def logo_floats_beside_a_lone_title(render, para_of):
   assert anchor.xpath("wp:wrapSquare", namespaces=NS)
   indents = title.xpath("w:pPr/w:ind", namespaces=NS)[0]
   assert indents.get(f"{{{NS['w']}}}left") == indents.get(f"{{{NS['w']}}}right")
-  # the preamble ends below the logo, then the clauses begin
+  # The preamble ends below the logo, then the clauses begin
   assert root.xpath("//w:br[@w:clear='all']", namespaces=NS)
 
 def logo_takes_a_row_of_its_own_above_header_rows(render):
@@ -145,7 +146,7 @@ def clauses_run_in_columns_after_the_preamble(render):
   root, _ = render(CONTRACT, lang_style("pl", columns=2))
   sections = root.xpath("//w:sectPr", namespaces=NS)
   assert [s.xpath("string(w:cols/@w:num)", namespaces=NS) for s in sections] == ["", "2", "1"]
-  # the preamble's section ends before the first clause
+  # The preamble's section ends before the first clause
   first_end = root.xpath("//w:p[w:pPr/w:sectPr]", namespaces=NS)[0]
   assert "Clause 1" not in first_end.xpath("string(.)", namespaces=NS)
 
@@ -174,7 +175,7 @@ def sign_bottom_floats_the_end_at_the_bottom_margin(render):
   place = root.xpath("//w:tblpPr", namespaces=NS)[0]
   assert (place.get(f"{{{NS['w']}}}vertAnchor"), place.get(f"{{{NS['w']}}}tblpYSpec")) \
     == ("margin", "bottom")
-  # the signing lines sit inside it, in a table of their own
+  # The signing lines sit inside it, in a table of their own
   assert place.xpath("../../w:tr//w:tbl//w:t/text()", namespaces=NS) \
     == ["Zleceniodawca", "Zleceniobiorca"]
 
@@ -223,3 +224,17 @@ def a_closing_page_break_without_signatures_opens_no_empty_page(tmp_path):
   md_to_docx("## One\n\nA clause.\n\n<!-- pagebreak -->\n", path)
   breaks = docx_xml(path).xpath("//w:br[@w:type='page']", namespaces=NS)
   assert not breaks # an empty last page in Word
+
+#------------------------------------------------------------------------------------------ md_into
+
+def md_into_writes_after_a_cover(tmp_path):
+  doc = DOCX(str(tmp_path / "cover.docx"))
+  doc.para("Coverword").page_break()
+  md_into(doc, "---\ntitle: Notice\n---\n\n## One\n\nBodyword here.\n\n<!-- pagebreak -->\n")
+  doc.save()
+  texts = docx_xml(doc.path).xpath("//w:t/text()", namespaces=NS)
+  assert texts[0] == "Coverword" and {"Notice", "Bodyword here."} <= set(texts)
+  breaks = docx_xml(doc.path).xpath("//w:br[@w:type='page']", namespaces=NS)
+  assert len(breaks) == 2 # the cover's and the closing one, kept for what the caller writes
+  footer = docx_xml(doc.path, "word/footer1.xml")
+  assert "NUMPAGES" in "".join(footer.xpath("//w:instrText/text()", namespaces=NS))

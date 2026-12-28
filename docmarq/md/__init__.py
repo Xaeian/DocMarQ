@@ -3,10 +3,10 @@
 """
 Markdown engine for `docmarq`: markdown content written into a `DOCX`, after its last block.
 
-Pages around the content - banner, footer, signing lines - belong to the packages built on it:
+Banner, footer and signing lines around the content belong to the packages built on it:
 `docmarq.paper` for documentation, `docmarq.legal` for letters and contracts.
 
-Install the full dependency bundle with ``pip install docmarq[md]``.
+Install the full dependency bundle with `pip install docmarq[md]`.
 
 Example:
   >>> from docmarq import DOCX
@@ -18,7 +18,8 @@ Example:
 
 #----------------------------------------------------------------------------- Extras for auto-toml
 
-__extras__ = ("md", ["markdown-it-py", "mdit-py-plugins", "PyYAML"])
+# Before 0.7 `mdit-py-plugins` leaves the `>` marks of a quote in its formulas
+__extras__ = ("md", ["markdown-it-py", "mdit-py-plugins>=0.7", "PyYAML"])
 
 #--------------------------------------------------------------------------------------- Public API
 

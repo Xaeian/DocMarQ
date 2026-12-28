@@ -101,7 +101,7 @@ def omml_matrix_dimensions():
   assert count == "2"
 
 def omml_matrix_braces_not_split_as_separators():
-  # `&` / `\\` inside a braced cell must NOT split the matrix.
+  # `&` or `\\` inside a braced cell splits no matrix
   mat = latex_to_omath(
     r"\begin{matrix} {a & b} \\ c \end{matrix}").find(qn("m:m"))
   rows = mat.findall(qn("m:mr"))
@@ -129,7 +129,7 @@ def omml_lim_uses_limlow(child_tags):
   assert child_tags(ll) == ["e", "lim"]
 
 def omml_font_scripts_mapping():
-  # mathbb → double-struck script on the run.
+  # `\mathbb` gives double-struck letters
   el = latex_to_omath(r"\mathbb{R}")
   r = el.iter(qn("m:r")).__next__()
   scr = r.find(qn("m:rPr")).find(qn("m:scr"))
@@ -166,8 +166,7 @@ def unsupported_input_raises_conversion_error(bad):
     latex_to_omath(bad)
 
 def deep_nesting_terminates_without_other_error():
-  # Pathological nesting must not hang or hit the recursion ceiling silently;
-  # it either converts or raises `MathConversionError` - never anything else.
+  # Absurd nesting converts or raises `MathConversionError`, and never hangs or recurses too deep
   deep = r"\frac{1}{" * 50 + "x" + "}" * 50
   try:
     latex_to_omath(deep)
@@ -271,7 +270,7 @@ def text_mode_preserves_spaces():
 
 def textbf_is_text_mode_not_math():
   el = latex_to_omath(r"\textbf{x^2}")
-  assert el.findall(".//" + qn("m:sSup")) == [] # ^2 must NOT become a superscript
+  assert el.findall(".//" + qn("m:sSup")) == [] # `^2` is no superscript there
   assert "".join(t.text for t in el.iter(qn("m:t"))) == "x^2"
   sty = el.iter(qn("m:r")).__next__().find(qn("m:rPr")).find(qn("m:sty"))
   assert sty.get(qn("m:val")) == "b"

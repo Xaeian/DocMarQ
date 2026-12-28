@@ -1,6 +1,6 @@
 # docmarq/styles.py
 
-"""Style system - paragraph and run styling with inheritance support."""
+"""Styles of paragraphs, runs and tables, with inheritance."""
 from dataclasses import dataclass, fields, replace
 from .constants import Defaults, Align
 
@@ -80,8 +80,8 @@ class TableStyle:
   light grey header, near-imperceptible zebra, light grey borders.
 
   Cell padding is split into `top`/`bot`/`h` (horizontal).
-  Defaults are asymmetric vertical: more top than bottom - optical correction
-  so text sits in the visual center, not the geometric one (font ascent > descent).
+  The default is larger at the top than at the bottom, an optical correction:
+  letters rise above the baseline more than they fall below it, so equal pads would set them high.
 
   `rules` and `double` have no `pdfmarq` equivalent: its markdown engine rules its tables itself.
   """
@@ -96,9 +96,9 @@ class TableStyle:
   # `head` above and below the table and under its header.
   rules: str = "grid"
   double: bool = False # the rules above and below the table drawn double
-  cell_pad_top: float = 1.6 # mm - more, optical pushdown
-  cell_pad_bot: float = 0.6 # mm - less
-  cell_pad_h: float = 2.5 # mm horizontal
+  cell_pad_top: float = 1.6 # mm
+  cell_pad_bot: float = 0.6 # mm
+  cell_pad_h: float = 2.5 # mm
   vertical_align: str = "center"
   header_repeat: bool = True
   table_align: str|None = None
@@ -113,7 +113,7 @@ class TableStyle:
 #------------------------------------------------------------------------------------------ Presets
 
 class _Preset:
-  """Descriptor returning a fresh `Style` per access - prevents shared mutation."""
+  """Descriptor giving a fresh `Style` on each access, so nobody changes a shared one."""
   def __init__(self, **kwargs):
     self._kwargs = kwargs
   def __get__(self, obj, objtype=None) -> Style:

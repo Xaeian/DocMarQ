@@ -46,7 +46,7 @@ def md_to_docx(
     page: `PageSize` in mm. `page_size("a3")` resolves a preset name,
       `A4.landscape()` flips it, `PageSize(200, 250)` is a custom sheet.
     margin: mm, scalar or CSS-order 1-4 sequence.
-    gutter: binding margin in mm - Word's native gutter, on the left of every page.
+    gutter: binding margin in mm, Word's native gutter on the left of every page.
     two_sided: printed on both sides of the sheet, Word mirroring the margins of even pages,
       so the left one and the gutter stay at the bound edge.
     base_dir: root for relative image paths. `None` uses cwd.
@@ -144,7 +144,7 @@ def _draw(
   title = banner.data.get("title") if banner else None
   if style.skip_dup_title and title:
     tokens = _skip_matching_h1(tokens, str(title))
-  # indexed after the drop, so a link to the removed title is plain text
+  # Indexed after the drop, so a link to the removed title is plain text
   renderer.index(tokens)
   if ends and not style.sign: tokens = tokens[:closing_breaks(tokens)] # nothing follows them
   renderer.render_tokens(tokens)

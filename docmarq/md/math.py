@@ -1,19 +1,17 @@
 # docmarq/md/math.py
 
 """
-Math formula rendering for DOCX - native Office Math (OMML) with an image fallback.
+Math of a DOCX: native Office Math (OMML), with an image as the fallback.
 
 Two layers:
 
-  1. `latex_to_omath` / `build_omath_para` - a self-contained LaTeX→OMML converter
-     for the common markdown-math subset
-     (fractions, scripts, roots, Greek, big operators, delimiters, matrices, accents, ...).
-     The result is a true Word equation:
-     editable in the equation editor, selectable, scales with font + zoom, tiny file size.
-     No third-party dependency - OMML is built straight from `python-docx`'s OOXML layer.
+  1. `latex_to_omath` and `build_omath_para` turn LaTeX into OMML, for the subset markdown uses:
+     fractions, scripts, roots, Greek, big operators, delimiters, matrices, accents and the like.
+     The result is a true Word equation, edited in its equation editor and scaled with the text.
+     It needs no package past `python-docx`, whose OOXML layer builds it.
 
-  2. `render_math_png` - a matplotlib (mathtext) raster fallback
-     used when the converter hits a construct outside the supported subset.
+  2. `render_math_png` draws the formula through matplotlib's mathtext,
+     when the converter hits a construct outside that subset.
 
 The converter raises `MathConversionError` for anything it can't represent;
 the renderer catches it and routes that single formula through the image fallback.
@@ -22,7 +20,7 @@ Everything it *does* understand renders as native OMML.
 Example:
   >>> from docmarq.md.math import latex_to_omath
   >>> el = latex_to_omath(r"E = mc^2", size_halfpt=22, color_hex="1F2328")
-  >>> # el is an <m:oMath> lxml element - append it to a <w:p>
+  >>> # `el` is an `<m:oMath>` element of lxml, to be appended to a `<w:p>`
 """
 
 __extras__ = ("math", ["matplotlib"])
@@ -46,38 +44,38 @@ class MathConversionError(Exception):
 # Covers Greek, relations, operators, arrows, set theory
 # and the punctuation/dots that show up in real markdown math.
 SYMBOLS: dict[str, str] = {
-  # lowercase Greek
+  # Lowercase Greek
   "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ϵ",
   "varepsilon": "ε", "zeta": "ζ", "eta": "η", "theta": "θ", "vartheta": "ϑ",
   "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν", "xi": "ξ",
   "omicron": "ο", "pi": "π", "varpi": "ϖ", "rho": "ρ", "varrho": "ϱ",
   "sigma": "σ", "varsigma": "ς", "tau": "τ", "upsilon": "υ", "phi": "ϕ",
   "varphi": "φ", "chi": "χ", "psi": "ψ", "omega": "ω",
-  # uppercase Greek
+  # Uppercase Greek
   "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ", "Lambda": "Λ", "Xi": "Ξ",
   "Pi": "Π", "Sigma": "Σ", "Upsilon": "Υ", "Phi": "Φ", "Psi": "Ψ",
   "Omega": "Ω",
-  # relations
+  # Relations
   "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠",
   "equiv": "≡", "approx": "≈", "cong": "≅", "simeq": "≃", "sim": "∼",
   "propto": "∝", "ll": "≪", "gg": "≫", "doteq": "≐", "asymp": "≍",
   "prec": "≺", "succ": "≻", "preceq": "⪯", "succeq": "⪰",
-  # binary operators
+  # Binary operators
   "pm": "±", "mp": "∓", "times": "×", "div": "÷", "cdot": "⋅", "ast": "∗",
   "star": "⋆", "circ": "∘", "bullet": "∙", "oplus": "⊕", "ominus": "⊖",
   "otimes": "⊗", "oslash": "⊘", "odot": "⊙", "setminus": "∖",
   "wedge": "∧", "vee": "∨", "land": "∧", "lor": "∨", "neg": "¬", "lnot": "¬",
-  # set theory & logic
+  # Set theory and logic
   "in": "∈", "notin": "∉", "ni": "∋", "subset": "⊂", "supset": "⊃",
   "subseteq": "⊆", "supseteq": "⊇", "subsetneq": "⊊", "cup": "∪", "cap": "∩",
   "emptyset": "∅", "varnothing": "∅", "forall": "∀", "exists": "∃",
   "nexists": "∄", "complement": "∁", "therefore": "∴", "because": "∵",
-  # arrows
+  # Arrows
   "to": "→", "rightarrow": "→", "leftarrow": "←", "leftrightarrow": "↔",
   "Rightarrow": "⇒", "Leftarrow": "⇐", "Leftrightarrow": "⇔",
   "implies": "⇒", "iff": "⇔", "mapsto": "↦", "longrightarrow": "⟶",
   "longleftarrow": "⟵", "uparrow": "↑", "downarrow": "↓", "hookrightarrow": "↪",
-  # misc symbols
+  # Miscellaneous symbols
   "infty": "∞", "partial": "∂", "nabla": "∇", "hbar": "ℏ", "ell": "ℓ",
   "Re": "ℜ", "Im": "ℑ", "aleph": "ℵ", "wp": "℘", "prime": "′",
   "angle": "∠", "measuredangle": "∡", "triangle": "△", "square": "□",
@@ -87,7 +85,7 @@ SYMBOLS: dict[str, str] = {
   "flat": "♭", "sharp": "♯", "natural": "♮", "surd": "√",
   "backslash": "\\", "%": "%", "&": "&", "#": "#", "$": "$", "_": "_",
   "{": "{", "}": "}", " ": " ",
-  # dots
+  # Dots
   "ldots": "…", "dots": "…", "cdots": "⋯", "vdots": "⋮", "ddots": "⋱",
 }
 
@@ -96,7 +94,7 @@ SPACES: dict[str, str] = {
   ",": " ",  # thin space
   ":": " ",  # medium space
   ";": " ",  # thick space
-  "!": "",   # negative thin space - drop
+  "!": "",   # negative thin space, dropped
   "quad": " ",
   "qquad": "  ",
   " ": " ",
@@ -144,7 +142,7 @@ DELIMS: dict[str, str] = {
   "\\lfloor": "⌊", "\\rfloor": "⌋", "\\lceil": "⌈", "\\rceil": "⌉",
   "\\vert": "|", "\\Vert": "‖", "\\lvert": "|", "\\rvert": "|",
   "\\lVert": "‖", "\\rVert": "‖",
-  ".": "", # `\left.` / `\right.` - invisible delimiter
+  ".": "", # `\left.` and `\right.`, an invisible delimiter
 }
 
 # Font commands → (math script value or `None`, style value or `None`).
@@ -205,8 +203,8 @@ def _xml_safe(text:str) -> str:
 
 class _Build:
   """
-  OMML builder bound to a run color + size so every leaf run is styled consistently.
-  Kept tiny - just `run()` plus the structural constructors live on the parser.
+  OMML builder bound to the color and size of a run, so every leaf run looks the same.
+  The constructors of structures live on the parser.
   """
   def __init__(self, size_halfpt:int|None, color_hex:str|None):
     self.size_halfpt = size_halfpt
@@ -255,9 +253,8 @@ def _tokenize(src:str) -> list[str]:
   commands (`\\frac`, `\\,`), the structural chars `{} ^ _ &`, the row break `\\\\`,
   single characters, and a single `" "` token for any whitespace run.
 
-  Whitespace is insignificant in math mode (the cursor skips `" "` tokens),
-  but `\\text{a b}` must keep its spaces - so we emit one collapsed space token
-  rather than dropping whitespace, letting text mode recover it.
+  Whitespace means nothing in math mode, where the cursor skips `" "` tokens,
+  but `\\text{a b}` must keep its spaces, so a run of it stays as one token text mode can read.
   """
   tokens: list[str] = []
   i, n = 0, len(src)
@@ -317,9 +314,8 @@ class _Parser:
 
   #----------------------------------------------------------------------------------- token cursor
 
-  # `" "` tokens are insignificant in math mode -
-  # the cursor transparently skips them so parsing never sees whitespace.
-  # Text mode reads them back via `_grab_group_raw_tokens` to preserve spaces inside `\text{...}`.
+  # The cursor skips `" "` tokens, so parsing never sees whitespace.
+  # Text mode reads them back through `_grab_group_raw_tokens`, to keep the spaces of `\text{...}`.
 
   def _skip_ws(self):
     while self.pos < len(self.toks) and self.toks[self.pos] == " ":
@@ -427,7 +423,7 @@ class _Parser:
       return seq
     if t == "}": raise MathConversionError("unbalanced '}'")
     if t in ("^", "_"):
-      # script with no base, e.g. leading `_x`: empty base.
+      # A script with no base, as a leading `_x`, gets an empty one
       self.pos -= 1
       return [self.b.run("")]
     if t.startswith("\\"): return self._parse_command(t)
@@ -451,7 +447,7 @@ class _Parser:
     # Two-char escapes: `\,` `\;` `\!` `\{` `\}` `\%` `\&` `\#` `\$` `\_` `\|`;
     # `\\` handled elsewhere
     if cmd in DELIMS and name not in SYMBOLS:
-      # bare `\{` `\}` `\|` `\langle` etc. used outside `\left` → literal glyph
+      # A delimiter outside `\left`, as a bare `\{` or `\langle`, is a literal glyph
       if cmd in ("\\{", "\\}", "\\|", "\\langle", "\\rangle", "\\vert", "\\Vert",
         "\\lvert", "\\rvert", "\\lVert", "\\rVert",
         "\\lfloor", "\\rfloor", "\\lceil", "\\rceil", "\\backslash"):
@@ -479,7 +475,7 @@ class _Parser:
     if name == "left": return [self._parse_delim()]
     if name == "begin": return [self._parse_environment()]
     if name in ("displaystyle", "textstyle", "scriptstyle", "limits", "nolimits"):
-      return [] # styling hints - no structural effect here
+      return [] # hints of size and limits, with no structure behind them
     if name in ("right", "end"): raise MathConversionError(f"stray \\{name}")
     raise MathConversionError(f"unsupported command \\{name}")
 
@@ -556,7 +552,7 @@ class _Parser:
       node = lim
     return node
 
-  # Commands whose body is LITERAL TEXT: spaces preserved, `^`/`_` NOT parsed as math.
+  # Commands whose body is text: spaces kept, `^` and `_` no math.
   # Style comes from `FONT_CMDS` (`textbf` → bold, `textit` → italic, ...).
   TEXT_MODE = {"text", "textrm", "textbf", "textit", "textsf", "texttt",
     "mathrm", "operatorname"}
@@ -657,7 +653,7 @@ class _Parser:
     t = self._peek()
     if t is None or t in ("}", "&", "\\\\", "\\right", "\\end"): return []
     if t in ("+", "-", "=", ")", "]"):
-      return [] # operator/closer immediately after - empty operand
+      return [] # an operator or a closer right after: an empty operand
     return self.parse_one()
 
   def _parse_limop(self, name:str):
@@ -671,8 +667,8 @@ class _Parser:
     node = _el("m:limLow")
     node.append(self.b.wrap("m:e", [self.b.run(name, sty="p")]))
     node.append(self.b.wrap("m:lim", lim))
-    # A trailing `^` (e.g. `\lim_x^2`) binds to the whole operator as a superscript -
-    # wrap the `limLow` rather than orphaning `^` onto an empty base.
+    # A trailing `^`, as in `\lim_x^2`, is a superscript of the whole operator:
+    # it wraps the `limLow`, instead of standing on an empty base.
     if self._peek() == "^":
       self._next()
       sup = self.parse_atom()
@@ -896,8 +892,8 @@ def _coalesce_runs(el) -> None:
   Mirrors how Word itself stores math
   (one run per styled span, not per character), shrinking output.
 
-  Rebuilds the child list in one pass (detach-all then re-append survivors)
-  so it stays O(n) - a naive per-merge `remove()` would be O(n^2) on big spans.
+  The child list is rebuilt in one pass, so it stays O(n):
+  a `remove()` at each merge would be O(n²) on big spans.
   """
   def sig(r):
     parts = []
@@ -932,8 +928,8 @@ def _split_rows(tokens:list[str]) -> list[list[list[str]]]:
   rows: list[list[list[str]]] = []
   cur_row: list[list[str]] = []
   cur_cell: list[str] = []
-  depth = 0      # brace nesting
-  env = 0        # `\begin`/`\end` nesting - inner separators must not split us
+  depth = 0  # brace nesting
+  env = 0    # `\begin` and `\end` nesting, whose separators are not ours
   for t in tokens:
     if t == "{":
       depth += 1; cur_cell.append(t)
@@ -999,7 +995,7 @@ def pop_tag(formula:str) -> tuple[str, str|None]:
   r"""
   Split a `\tag{...}` out of a display formula.
 
-  Returns `(formula_without_tag, label)` -
+  Returns `(formula_without_tag, label)`:
   `label` is `(X1.1)` for `\tag`, bare for `\tag*`, `None` when there is no tag.
   Neither engine typesets `\tag`.
   The renderer prints the label where the equation number goes.

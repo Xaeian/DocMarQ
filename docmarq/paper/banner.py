@@ -20,7 +20,7 @@ from ..utils import color_hex, rgb255, tight_line_height_pt, format_date, eighth
 from ..md import byline, bind_letters
 from .style import PaperStyle, UNKNOWN_STATUS
 
-_SEP = "  •  " # U+2022 BULLET between the parts of a line, more visible than a middle dot
+_SEP = "  •  " # a bullet between the parts of a line, more visible than a middle dot
 _LOGO_COL_MM = 30 # leaves room for square-ish logos
 _COMPACT_SIZE_PT = 9
 _COMPACT_COLOR = (0x66, 0x6E, 0x77)

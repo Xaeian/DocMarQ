@@ -2,7 +2,8 @@
 
 """
 Layer boundaries: core ← md ← paper, legal and merge, the three strangers to each other.
-A layer reaches the ones below through their public names only.
+A layer reaches the ones below through their public names only,
+and none of them knows an application or another engine.
 """
 
 import ast, importlib.util
@@ -12,8 +13,9 @@ import docmarq
 
 PACKAGE = Path(docmarq.__file__).resolve().parent # under test: the wheel in CI, the source here
 SUBPACKAGES = ("md", "paper", "legal", "merge")
+STRANGERS = {"xaeian", "pdfmarq", "pubmarq", "xlsmarq", "mp3marq"}
 
-# layer → layers it must never import
+# Layer → layers it must never import
 FORBIDDEN = {
   "core": {"md", "paper", "legal", "merge"},
   "md": {"paper", "legal", "merge"},
@@ -55,9 +57,21 @@ def imported(layer_of, module_of):
         base = node.module or ""
         if node.level:
           base = importlib.util.resolve_name("." * node.level + base, package)
-        # one name per alias: `from docmarq import legal` reaches into another layer
+        # One name per alias: `from docmarq import legal` reaches into another layer
         names += [f"{base}.{a.name}" for a in node.names]
     return {layer_of(n) for n in names if n == "docmarq" or n.startswith("docmarq.")}
+  return scan
+
+@pytest.fixture
+def packages():
+  """Top-level names of the packages a parsed module imports, its own relative imports left out."""
+  def scan(tree:ast.Module) -> set[str]:
+    found = set()
+    for node in ast.walk(tree):
+      if isinstance(node, ast.Import): found |= {alias.name.split(".")[0] for alias in node.names}
+      elif isinstance(node, ast.ImportFrom) and not node.level:
+        found.add(node.module.split(".")[0])
+    return found
   return scan
 
 @pytest.fixture
@@ -120,18 +134,34 @@ def every_module_stays_in_its_layer(imported, layer_of, module_of):
     bad += [f"{module} imports docmarq.{layer}" for layer in sorted(crossed)]
   assert not bad, "\n".join(bad)
 
+def no_module_imports_an_application_or_another_engine(trees, packages):
+  bad = [f"{name} imports {other}" for name, tree in trees.items()
+    for other in packages(tree) & STRANGERS]
+  assert not bad, "\n".join(bad)
+
+def no_module_prints(trees):
+  # A library answers through values, warnings and exceptions, never the console
+  bad = [f"{name}:{node.lineno}" for name, tree in trees.items() for node in ast.walk(tree)
+    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "print"]
+  assert not bad, "\n".join(bad)
+
+def scanner_sees_an_import(packages):
+  # Guards the scans above against passing on an empty result
+  probe = ast.parse("import xaeian.cmd\nfrom pdfmarq import A4\nfrom . import core\n")
+  assert packages(probe) == {"xaeian", "pdfmarq"}
+
 def scanner_sees_a_subpackage_imported_by_name(imported, tmp_path):
   src = tmp_path / "probe.py"
   src.write_text("from docmarq import legal\nfrom .. import paper\n", encoding="utf-8")
   assert {"legal", "paper"} <= imported(src, package="docmarq.md")
 
 def scanner_resolves_relative_imports(imported):
-  # guards `every_module_stays_in_its_layer` against passing on an empty scan
+  # Guards `every_module_stays_in_its_layer` against passing on an empty scan
   assert "md" in imported(PACKAGE / "paper" / "render.py")
   assert "core" in imported(PACKAGE / "md" / "renderer.py")
 
 def no_underscored_name_crosses_a_layer(trees, private_crossings):
-  # a layer reaches the ones below through public names and modules, never underscored ones
+  # A layer reaches the ones below through public names and modules, never underscored ones
   bad = private_crossings(trees)
   assert not bad, "\n".join(bad)
 

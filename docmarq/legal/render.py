@@ -4,6 +4,7 @@
 Letters, statements and contracts: the page around the markdown content.
 
 `md_to_docx` lays out one document, `md_parallel_to_docx` versions of one document side by side.
+`md_into` writes one after what a `DOCX` already holds, as a cover.
 Word lays the pages out: it breaks them, balances the columns and numbers the pages.
 """
 from dataclasses import dataclass, replace
@@ -46,6 +47,39 @@ def md_to_docx(
   style = _checked(style or LegalStyle())
   fm, _ = split_frontmatter(md_text)
   doc = _new_docx(output_path, page, margin, gutter, two_sided, style, fm, metadata)
+  _into(doc, md_text, style, base_dir, font_dir, ends=True)
+  doc.save()
+  return doc
+
+def md_into(
+  doc:DOCX,
+  md_text:str,
+  *,
+  style:LegalStyle|None = None,
+  base_dir:str|None = None,
+  font_dir:str|None = None,
+  metadata:dict|None = None,
+):
+  """
+  Write markdown after the last block of `doc` as `md_to_docx` writes a new file:
+  core properties, page number, header, preamble, clauses and signing lines.
+
+  For a document that opens with pages of its own, as a cover; the caller saves it.
+  The footer belongs to the whole document, so a cover carries the page number too.
+  A page break that ends `md_text` stays, for what the caller writes after it.
+  The arguments match `docmarq.paper.md_into`.
+  """
+  style = _checked(style or LegalStyle())
+  _settle(doc, style)
+  meta = docx_metadata(split_frontmatter(md_text)[0], metadata)
+  if meta: doc.metadata(**meta)
+  _into(doc, md_text, style, base_dir, font_dir, ends=False)
+
+def _into(
+  doc:DOCX, md_text:str, style:LegalStyle, base_dir:str|None, font_dir:str|None, ends:bool,
+):
+  """The document after the last block; with `ends` the file ends with it: a closing break goes."""
+  fm, _ = split_frontmatter(md_text)
   renderer = MarkdownRenderer(doc, style, base_dir=base_dir, font_dir=font_dir)
   _footer(doc, style)
   floats = draw_header(doc, style, fm, renderer.frontmatter_file(fm, "logo"))
@@ -55,12 +89,11 @@ def md_to_docx(
   _preamble(doc, renderer, style, tokens[:first], floats)
   labels, items = style.sign_lines(), lines_of(fm.get("attachments"))
   clauses = tokens[first:]
-  if not labels and not items: clauses = clauses[:closing_breaks(clauses)] # nothing follows them
+  if ends and not labels and not items: # nothing follows them
+    clauses = clauses[:closing_breaks(clauses)]
   renderer.render_tokens(clauses)
   if labels or items:
     _tail(doc, style, lambda: _end(doc, style, labels, items))
-  doc.save()
-  return doc
 
 def _checked(style) -> LegalStyle:
   """`style` when it is a usable `LegalStyle`. A wrong one fails here, before a word is written."""
@@ -80,13 +113,17 @@ def _new_docx(
   doc = DOCX(output_path, width=page.width, height=page.height,
     margin=margin, gutter=gutter, two_sided=two_sided,
     font_body=style.font_body, font_head=style.font_head, body_size=style.body_size)
-  # two lines at least on each side of a page break
-  doc.doc.styles["Normal"].paragraph_format.widow_control = True
-  # text in the style's colour, a paragraph spaced by the gap below the one before
-  doc.style(space_before=0, color=style.body_color)
+  _settle(doc, style)
   meta = docx_metadata(fm, metadata)
   if meta: doc.metadata(**meta)
   return doc
+
+def _settle(doc:DOCX, style:LegalStyle):
+  """The text of the whole document as the style sets it."""
+  # Two lines at least on each side of a page break
+  doc.doc.styles["Normal"].paragraph_format.widow_control = True
+  # Text in the style's colour, a paragraph spaced by the gap below the one before
+  doc.style(space_before=0, color=style.body_color)
 
 def _footer(doc:DOCX, style:LegalStyle):
   """Page number on every page of a document longer than one."""
@@ -112,7 +149,7 @@ def _preamble(
     para_gap=style.para_gap if style.preamble_para_gap is None else style.preamble_para_gap)
   renderer.render_tokens(tokens, look)
   if floats: doc.hairline().add_run().add_break(WD_BREAK.LINE_CLEAR_ALL)
-  # the clauses start as after a paragraph of the preamble, `preamble_gap` lower
+  # The clauses start as after a paragraph of the preamble, `preamble_gap` lower
   doc.track_block_spacing(mm_to_pt(look.para_gap), extra_for_next=mm_to_pt(style.preamble_gap))
 
 #---------------------------------------------------------------------------------------------- End
@@ -195,7 +232,7 @@ def md_parallel_to_docx(
       raise ValueError(f"style {i}: columns would split the column of a version")
   fronts = [split_frontmatter(text)[0] for text in md_texts]
   doc = _new_docx(output_path, page, margin, gutter, two_sided, styles[0], fronts[0], metadata)
-  # built last to first: each sets the document up in its own style, and the first one's holds
+  # Built last to first: each sets the document up in its own style, and the first one's holds
   versions = [_version(doc, styles[i], md_texts[i], fronts[i], base_dir, font_dir, i)
     for i in reversed(range(len(styles)))][::-1]
   rows = _pair([v.tokens for v in versions])
@@ -210,7 +247,7 @@ def md_parallel_to_docx(
       continue
     tr = grid.row(lambda i: versions[i].renderer.render_tokens(
       versions[i].tokens[slice(*row[i])], styles[i]))
-    # a heading row keeps the row after it company, unless a page break comes between
+    # A heading row keeps the row after it company, unless a page break comes between
     follows = _kind(versions[0].tokens, rows[k + 1][0][0]) if k + 1 < len(rows) else "pagebreak"
     if kind.startswith("heading_open") and follows != "pagebreak":
       for p in tr.iter(qn("w:p")):
@@ -268,12 +305,12 @@ class _Grid:
       set_cell_margins(cell, top=0, bot=0,
         left=half if i else 0, right=half if i < self.count - 1 else 0)
       with self.doc.into(cell, self.width):
-        # a row follows the one above as a paragraph does: its first gap collapses into theirs
+        # A row follows the one above as a paragraph does: its first gap collapses into theirs
         self.doc.track_block_spacing(mm_to_pt(self.styles[i].para_gap))
         write(i)
       lang = self.styles[i].hyphenate
       if lang: mark_language(cell._tc, lang)
-      # a version naming no language is not split by the rules of another's
+      # A version naming no language is not split by the rules of another's
       elif self.doc.hyphenates:
         for p in cell._tc.iter(qn("w:p")): no_hyphens(p)
     return cells[0]._tc.getparent()

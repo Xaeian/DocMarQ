@@ -57,9 +57,9 @@ class PaperStyle(MarkdownStyle):
   # A list draws custom ones verbatim.
   sign: bool|str|list = False
   sign_labels: dict = field(default_factory=default_sign_labels)
-  sign_gap: float = 25 # mm - blank space above the line, for the handwriting
-  sign_w: float = 70 # mm - width of one line
-  sign_size: float = 9 # pt - label
+  sign_gap: float = 25 # mm of blank space above the line, for the handwriting
+  sign_w: float = 70 # mm, the width of one line
+  sign_size: float = 9 # pt, of the label
 
   def sign_lines(self) -> list[str]:
     """Labels to draw: a scenario from `sign_labels`, or a list verbatim."""

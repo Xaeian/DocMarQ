@@ -23,8 +23,7 @@ def get_attr(token:Token, name:str) -> str|None:
 def find_close(tokens:list[Token], start:int, open_type:str, close_type:str) -> int:
   """
   Return index of the matching close token for the open token at `start`.
-  Falls back to last index on imbalance -
-  markdown-it always produces balanced output for valid input, so this is a safety net only.
+  Without one it is the last index, a safety net only: `markdown-it` closes every token it opens.
   """
   depth = 0
   for j in range(start, len(tokens)):
@@ -72,14 +71,32 @@ def is_group_close_directive(content:str) -> bool:
   """True for `<!-- /group -->` closing directive."""
   return bool(_GROUP_CLOSE_RE.fullmatch(content))
 
+#-------------------------------------------------------------------------------------- Inline HTML
+
+# The inline tags pdfmarq draws, the same few: a tag with attributes is none of them
+BOLD_OPEN = frozenset(("<b>", "<strong>"))
+BOLD_CLOSE = frozenset(("</b>", "</strong>"))
+ITALIC_OPEN = frozenset(("<i>", "<em>"))
+ITALIC_CLOSE = frozenset(("</i>", "</em>"))
+CODE_OPEN = frozenset(("<code>",))
+CODE_CLOSE = frozenset(("</code>",))
+BREAK = frozenset(("<br>", "<br/>", "<br />", "<hr>", "<hr/>", "<hr />"))
+# Tags that switch a state of the text on and off, by the key of that state
+SWITCHES = ((BOLD_OPEN, BOLD_CLOSE, "bold"), (ITALIC_OPEN, ITALIC_CLOSE, "italic"),
+  (CODE_OPEN, CODE_CLOSE, "code"))
+
+def html_tag(token:Token) -> str:
+  """The tag of an `html_inline` token as the sets above spell it, `""` for any other token."""
+  return (token.content or "").strip().lower() if token.type == "html_inline" else ""
+
 #------------------------------------------------------------------------------------------ Binding
 
 NBSP = "\u00a0"
-# a number as text writes it: `5`, `3,5`, `1.5`
+# A number as text writes it: `5`, `3,5`, `1.5`
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
-# a word after which a sentence or a clause starts: a full stop or a colon, maybe in quotes
+# A word after which a sentence or a clause starts: a full stop or a colon, maybe in quotes
 _SENTENCE_END = re.compile(r"""[.!?…:][]"”’')»]*$""")
-# the units a number keeps to: a letter after a number is one of them, never a word
+# The units a number keeps to: a letter after a number is one of them, never a word
 _UNITS = frozenset((
   "s", "ms", "µs", "us", "ns", "min", "h",
   "V", "mV", "kV", "A", "mA", "µA", "W", "mW", "kW", "Wh", "kWh",
@@ -88,9 +105,9 @@ _UNITS = frozenset((
   "m", "mm", "cm", "km", "µm", "nm", "g", "kg", "mg", "t", "l", "ml",
   "N", "J", "Pa", "kPa", "bar", "K", "°C", "%", "pt", "px", "rpm",
 ))
-# brackets and quotes a word may open with, as `(w` or `„w`
+# Brackets and quotes a word may open with, as `(w` or `„w`
 _OPENERS = "([„«'" + '"'
-# a formula, a picture or code within a word, which is neither a letter nor a number
+# A formula, a picture or code within a word, which is neither a letter nor a number
 _OBJECT = chr(0xFFFC)
 
 def binds(before:str|None, word:str, after:str, letters:str) -> bool:
@@ -160,6 +177,6 @@ def _piece(child:Token) -> str:
   """What `child` reads as among the words around it."""
   if child.type == "text": return child.content
   if child.type == "softbreak": return " "
-  if child.type == "hardbreak": return "\n"
+  if child.type == "hardbreak" or html_tag(child) in BREAK: return "\n"
   if child.type in ("code_inline", "math_inline", "image", "footnote_ref"): return _OBJECT
   return ""

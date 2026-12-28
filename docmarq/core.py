@@ -1,6 +1,6 @@
 # docmarq/core.py
 
-"""Core DOCX class - main facade for document generation."""
+"""`DOCX`, the class every document is written through."""
 import copy, warnings
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -10,6 +10,7 @@ from docx.enum.section import WD_SECTION
 from docx.enum.style import WD_STYLE_TYPE
 from docx.enum.text import WD_BREAK, WD_LINE_SPACING, WD_TAB_ALIGNMENT, WD_TAB_LEADER
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ROW_HEIGHT_RULE
+from docx.table import _Cell
 from docx.oxml.ns import qn
 from docx.oxml import OxmlElement
 from docx.text.run import Run
@@ -69,9 +70,9 @@ class DOCX:
   def __init__(
     self,
     path:str,
-    width:float = Defaults.PAGE_WIDTH,
-    height:float = Defaults.PAGE_HEIGHT,
-    margin:float|tuple = Defaults.MARGIN,
+    width:float|None = None,
+    height:float|None = None,
+    margin:float|tuple|None = None,
     unit:str = Defaults.UNIT,
     template:str|None = None,
     neutral_style:bool = True,
@@ -83,6 +84,8 @@ class DOCX:
     font_dir:str|None = None,
   ):
     """
+    `unit` is that of the lengths given, here and in every call after.
+    Those left out keep their mm: the page is A4 with margins of `Defaults.MARGIN`.
     `gutter` is Word's binding margin, added to the left one.
     `two_sided` prints on both sides of the sheet: Word mirrors the margins of even pages,
     so the left one and the gutter stay at the bound edge, as in pdfmarq.
@@ -92,9 +95,10 @@ class DOCX:
     self.path = path
     self._font_dir = font_dir
     self.unit = unit
+    if margin is None: margin = Defaults.MARGIN / to_mm(1, unit)
     top, right, bot, left = parse_margin(margin)
     self._page = PageGeometry(
-      width=to_mm(width, unit), height=to_mm(height, unit),
+      width=self._mm(width, Defaults.PAGE_WIDTH), height=self._mm(height, Defaults.PAGE_HEIGHT),
       margin_top=to_mm(top, unit), margin_right=to_mm(right, unit),
       margin_bot=to_mm(bot, unit), margin_left=to_mm(left, unit),
       gutter=to_mm(gutter, unit),
@@ -102,7 +106,7 @@ class DOCX:
     self._doc = Document(template) if template else Document()
     new_properties(self._doc, blank=not template)
     settings = self._doc.settings.element
-    # a justified line a manual break ends stays flush left, as in pdfmarq
+    # A justified line a manual break ends stays flush left, as in pdfmarq
     _compat_option(settings, "doNotExpandShiftReturn")
     if two_sided and settings.find(qn("w:mirrorMargins")) is None:
       _insert_ordered(settings, OxmlElement("w:mirrorMargins"), _SETTINGS_ORDER)
@@ -114,8 +118,8 @@ class DOCX:
     self._current_para = None # open paragraph, where runs append
     self._num_ids: dict[int, int|None] = {} # list level → numbering instance
     self._para_default_color = None # per-paragraph color override, reset on flush
-    self._last_space_after = 0 # pt - previous block's `space_after` (margin collapse)
-    self._extra_block_after = 0 # pt - one-shot `space_before` bonus (see `track_block_spacing`)
+    self._last_space_after = 0 # pt, `space_after` of the block before, for collapsing
+    self._extra_block_after = 0 # pt the next block takes once, see `track_block_spacing`
     self._bookmark_id = 0
     self._table = None # the table written last, which `keep_rows()` holds
     self._at = _Target(self._doc)
@@ -126,6 +130,10 @@ class DOCX:
     self.neutral_style = neutral_style
     if neutral_style:
       self._override_heading_styles(font_body, font_head or font_body)
+
+  def _mm(self, value:float|None, default:float) -> float:
+    """`value`, in the unit of this document, as mm, or `default` mm where it is left out."""
+    return default if value is None else to_mm(value, self.unit)
 
   #-------------------------------------------------------------------------------- Context manager
 
@@ -363,9 +371,9 @@ class DOCX:
     self._apply_section_geometry()
     return self
 
-  def columns(self, count:int, gap:float=8) -> "DOCX":
+  def columns(self, count:int, gap:float|None=None) -> "DOCX":
     """
-    Set the blocks that follow in `count` columns `gap` apart.
+    Set the blocks that follow in `count` columns, `gap` or 8mm apart.
     `columns(1)` returns to one.
 
     Each change starts a continuous section, so the text runs on down the same page,
@@ -376,7 +384,7 @@ class DOCX:
       raise ValueError(f"columns must be a whole number from 1 up, got {count!r}")
     if self._at.width is not None:
       raise RuntimeError("columns() cannot change inside a table cell")
-    gap_mm = to_mm(gap, self.unit) if count > 1 else 0.0
+    gap_mm = self._mm(gap, 8) if count > 1 else 0.0
     if (count, gap_mm) == self._cols: return self
     self._flush_para()
     sect = self._new_section()
@@ -432,7 +440,7 @@ class DOCX:
     if body: box = self._doc.element.body
     elif isinstance(target, notes.Note): box = target.element
     else: box = target._tc
-    # blocks go before the body's closing `w:sectPr`, or after the last block of a cell or a note
+    # Blocks go before the body's closing `w:sectPr`, or after the last block of a cell or a note
     tail = 1 if body else 0
     children = list(box)
     spare = self._at.spare
@@ -549,7 +557,7 @@ class DOCX:
       yield self
     finally:
       self._flush_para()
-      # the empty paragraph a cell keeps, as Word wants after a table, adds no height
+      # The empty paragraph a cell keeps, as Word wants after a table, adds no height
       if self._at.spare is not None: _hairline_format(self._at.spare)
       self._at, self._last_space_after, self._extra_block_after = outer
 
@@ -568,7 +576,7 @@ class DOCX:
     """
     if isinstance(self._at.box, notes.Note): raise ValueError("a footnote holds no footnote")
     if self._current_para is None: self.para()
-    # the paragraph goes on after the note, in its colour too, as a quote's
+    # The paragraph goes on after the note, in its colour too, as a quote's
     host, color = self._current_para, self._para_default_color
     self._footnote_settings()
     note = notes.add_note(self._doc, host, mark)
@@ -631,6 +639,13 @@ class DOCX:
     self._table = at.box.add_table(rows, cols)
     at.spare = at.box.paragraphs[-1]
     return self._table
+
+  def _table_indent(self, edge:float, pad:float) -> float:
+    """
+    `w:tblInd` in mm for a table whose left edge stands `edge` in, its cells padded by `pad`:
+    Word counts it to the words of the first cell, but to the edge in a table inside a cell.
+    """
+    return edge if isinstance(self._at.box, _Cell) else edge + pad
 
   def grid(
     self, widths:list[float], rows:int = 1,
@@ -711,7 +726,7 @@ class DOCX:
     return self.text(content, link_url=url, link_target=target, **seg_kwargs)
 
   def enter(self) -> "DOCX":
-    """End the current paragraph - next `text()` starts a new one."""
+    """End the current paragraph: the next `text()` starts a new one."""
     self._flush_para()
     return self
 
@@ -831,7 +846,7 @@ class DOCX:
     return self
 
   def _flush_para(self):
-    """Close the active paragraph - block elements must call this first."""
+    """Close the active paragraph, as every block element does first."""
     self._current_para = None
     self._para_default_color = None
 
@@ -967,16 +982,15 @@ class DOCX:
     Bullet list item. Uses built-in `List Bullet` / `List Bullet 2..3` styles.
 
     For multi-level numbering with custom formats,
-    define a numbering style via `doc.doc.styles` directly - this method covers the 99% case.
+    define a numbering style via `doc.doc.styles`: this method covers the usual case.
     """
     self._flush_para()
     style_name = "List Bullet" if level == 0 else f"List Bullet {level + 1}"
     p = self.new_para(text or "", style=self._known_style(style_name, "List Bullet"))
     self._tighten_list_spacing(p)
-    # Items pack tight (0/0).
-    # The last one needs air before the next block.
-    # Which item is last isn't known yet, so every item parks the bonus -
-    # only a following non-list paragraph consumes it (list items bypass it).
+    # Items pack tight, and the last one needs air before the next block.
+    # Which item is last isn't known yet, so every item parks the bonus,
+    # and only a paragraph past the list takes it.
     self.track_block_spacing(0, extra_for_next=4)
     self._current_para = p
     return self
@@ -1092,7 +1106,7 @@ class DOCX:
 
   def _tighten_list_spacing(self, p):
     """
-    Override Word's loose default list spacing - keep items packed.
+    Pack the items of a list, which Word sets loose by default.
     With `line_height=None` the leading stays Word's paragraph style's, as for the text.
     """
     pf = p.paragraph_format
@@ -1109,7 +1123,7 @@ class DOCX:
     font_family:str = "Consolas", font_size:float = 9,
   ) -> "DOCX":
     """
-    Insert a fenced code block - monospace font, light grey background, thin border.
+    Insert a code block: monospace font, light grey background, thin border.
     `language` is accepted but not used (no syntax highlight).
     """
     self._flush_para()
@@ -1131,15 +1145,17 @@ class DOCX:
     self.track_block_spacing(6)
     return self
 
+  _QUOTE_BAR = (3, 4) # pt: the bar of a quote, and the room from it to the text
+
   def blockquote(
     self, text:str|None = None,
     border_color:tuple|str = (0.82, 0.84, 0.87),
     text_color:tuple|str = (0.40, 0.44, 0.50),
-    indent:float = 4,
+    indent:float|None = None,
     space_before:float = 3, space_after:float = 3,
   ) -> "DOCX":
     """
-    Insert a blockquote paragraph - thick left border, muted text, indent.
+    Insert a paragraph of a quote: thick left border, muted text, `indent` or 4mm in.
 
     For multi-paragraph blockquotes / callouts pass `space_before=0` on middle/last paragraphs
     and `space_after=0` on first/middle ones
@@ -1150,16 +1166,50 @@ class DOCX:
     self._flush_para()
     p = self.new_para()
     pf = p.paragraph_format
-    pf.left_indent = Mm(to_mm(indent, self.unit))
+    pf.left_indent = Mm(self._mm(indent, 4))
     pf.space_before = Pt(self.collapsed_before(space_before))
     pf.space_after = Pt(space_after)
-    _set_pbdr(p._element, color_hex(border_color), sides=("left",), size_eighths=24, space=4)
+    bar, room = self._QUOTE_BAR
+    _set_pbdr(p._element, color_hex(border_color), sides=("left",),
+      size_eighths=eighths(bar), space=room)
     self._current_para = p
     self._para_default_color = text_color
     self.track_block_spacing(space_after)
     if text:
       self._add_run(p, RichSegment(text=text))
     return self
+
+  @contextmanager
+  def in_quote(
+    self, border_color:tuple|str = (0.82, 0.84, 0.87),
+    text_color:tuple|str = (0.40, 0.44, 0.50),
+    indent:float|None = None,
+  ):
+    """
+    Write the blocks of the `with` body as one quote, lists, tables and code among them:
+    in a cell whose left border is the bar of `blockquote()`, and stands where it does.
+    """
+    self._flush_para()
+    bar, room = self._QUOTE_BAR
+    pad = Pt(room + bar / 2).mm # a border lies on the edge of its cell, half of it inside
+    frame = 1 # mm past the text at the right, for the frame of a code block
+    indent = self._mm(indent, 4)
+    width = self.content_width - indent
+    left = self._table_indent(indent - pad, pad)
+    table = self.new_table(1, 1)
+    remove_table_borders(table)
+    set_table_widths(table, [pad + width + frame], left_pad_mm=left)
+    cell = table.rows[0].cells[0]
+    set_cell_margins(cell, left=pad, right=frame)
+    rule_cell(cell, border_color, bar, "left")
+    # No gap over a paragraph: the first line stands where the bar begins
+    outer, self._style = self._style, self._style.copy(color=text_color, space_before=0)
+    try:
+      with self.into(cell, width / to_mm(1, self.unit)): yield self
+    finally:
+      self._style = outer
+    cell.paragraphs[-1].paragraph_format.space_after = Pt(0) # the bar ends with the last line
+    self.track_block_spacing(3, extra_for_next=3) # the gap under a `blockquote()`
 
   def hr(
     self, color:tuple|str = (0.82, 0.84, 0.87), size_eighths:int = 4,
@@ -1236,7 +1286,7 @@ class DOCX:
     Args:
       body: List of rows, each a list of cell strings, or of a `TablePicture` for a picture.
       header: Optional header row.
-      aligns: Per-column alignment - `L`/`R`/`C`/`J`.
+      aligns: Per-column alignment: `L`, `R`, `C` or `J`.
       widths: Per-column widths in mm.
         `None` sizes columns by content to fill the content area.
         With `style.fill_content_width` off, Word sizes them itself.
@@ -1279,7 +1329,7 @@ class DOCX:
     if col_w_mm:
       tbl.autofit = False
       tbl.allow_autofit = False
-      set_table_widths(tbl, col_w_mm, left_pad_mm=style.cell_pad_h)
+      set_table_widths(tbl, col_w_mm, left_pad_mm=self._table_indent(0, style.cell_pad_h))
     if style.table_align:
       tbl.alignment = {"L": WD_TABLE_ALIGNMENT.LEFT, "C": WD_TABLE_ALIGNMENT.CENTER,
         "R": WD_TABLE_ALIGNMENT.RIGHT}.get(style.table_align, WD_TABLE_ALIGNMENT.LEFT)
@@ -1320,8 +1370,8 @@ class DOCX:
         set_cell_vertical_align(cell, style.vertical_align)
         set_cell_align(cell, aligns[j] if aligns and j < len(aligns) else None)
         self._tighten_cell_paras(cell)
-    # Cell spacing stays inside the table, so park a `space_before` bonus for the next paragraph -
-    # else it sticks to the table's bottom border.
+    # Cell spacing stays inside the table, so the next paragraph gets a `space_before` bonus:
+    # without it the paragraph would stick to the table's bottom border.
     self.track_block_spacing(0, extra_for_next=6)
     return self
 
@@ -1345,8 +1395,8 @@ class DOCX:
 
   def _tighten_cell_paras(self, cell):
     """
-    Strip the `Normal` style's `space_after` from cell paragraphs -
-    else every cell carries phantom padding and rows look bottom-heavy.
+    Strip the `Normal` style's `space_after` from the paragraphs of a cell:
+    with it every cell carries phantom padding and rows look bottom-heavy.
     """
     for p in cell.paragraphs:
       pf = p.paragraph_format
@@ -1368,7 +1418,7 @@ class DOCX:
     Width/height in current unit (mm by default).
     Provide only `width` for proportional scaling.
 
-    SVG sources are rasterized first - `python-docx` reads raster formats only.
+    An SVG is rasterized first, as `python-docx` reads raster formats only.
     Raises `UnrecognizedImageError` for a format Word cannot embed.
     """
     self._flush_para()
@@ -1596,7 +1646,7 @@ class DOCX:
   def save(self) -> "DOCX":
     """Write the document to disk."""
     self._flush_para()
-    # a document ends with a paragraph: Word adds a full-size one after a final table itself
+    # A document ends with a paragraph: Word adds a full-size one after a final table itself
     if _last_block(self._doc).tag == qn("w:tbl"): self.hairline()
     self._metadata.apply(self._doc)
     if self._emoji_font:
@@ -1672,8 +1722,8 @@ def _insert_ordered(parent, el, order:tuple):
   """
   Insert `el` into `parent` at its place in the schema sequence `order` of local names.
 
-  Elements outside `order` go last -
-  the tail of the sequence is the only place a name of unknown rank cannot break a known one.
+  Elements outside `order` go last,
+  the only place where a name of unknown rank cannot break a known one.
   """
   def rank(tag:str) -> int:
     name = tag.split("}")[-1]

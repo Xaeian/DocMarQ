@@ -116,7 +116,7 @@ def draw_header(
     recipient.append([(f"{style.ref_label}: ", False), (ref, True)])
   title = lines_of(fm.get("title"))
   pic = _picture(style, logo) if logo else None
-  # beside a lone title only, kept clear on both sides so the title stays centred
+  # Beside a lone title only, kept clear on both sides so the title stays centred
   clear = pic[1] + _SIDE_GAP_MM if pic else 0
   floats = bool(beside and pic and title and style.logo_align != "C"
     and not (sender or stamp or recipient)
@@ -175,7 +175,7 @@ def _title(
   doc.para(align="C")
   p = doc.paragraph
   pf = p.paragraph_format
-  # under header rows the gap above is `title_gap`, the row gap included
+  # Under header rows the gap above is `title_gap`, the row gap included
   pf.space_before = Pt(mm_to_pt(max(0, style.title_gap - _ROW_GAP_MM)) if rows else 0)
   pf.space_after = Pt(mm_to_pt(style.title_gap))
   pf.line_spacing_rule = WD_LINE_SPACING.EXACTLY

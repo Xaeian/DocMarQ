@@ -306,14 +306,14 @@ def _fill(t:_Template, record:dict) -> str:
   """One template filled with one record, or `_Problem` raised with the place it failed."""
   missing = [k for k in t.required if _empty(record.get(k))]
   if missing: raise _Problem("; ".join(f"`{k}` is required and empty" for k in missing))
-  # an empty cell takes the default, as a blank in a spreadsheet means "as usual"
+  # An empty cell takes the default, as a blank in a spreadsheet means "as usual"
   given = {k: v for k, v in record.items() if not (k in t.defaults and _empty(v))}
   context = {**t.defaults, **given}
   front = _render_front(t.front, context, "")
   try:
     body = _unmark(t.body.render(context))
   except Exception as e: raise _Problem(_located(e, t)) from None
-  # a body opening with `---` needs a frontmatter block before it, or it is read as one
+  # A body opening with `---` needs a frontmatter block before it, or it is read as one
   if not front and not body.startswith("---"): return body
   return "---\n" + yaml.safe_dump(front, allow_unicode=True, sort_keys=False,
     width=1_000_000) + "---\n\n" + body.lstrip("\n")
@@ -341,7 +341,7 @@ def _field_problems(rows:list[dict]) -> list[str]:
     for key in row:
       if key is not None: names.setdefault(key, i)
   for key in names:
-    if isinstance(key, str) and key.startswith("\ufeff"): # Excel's "CSV UTF-8" read as utf-8
+    if isinstance(key, str) and key.startswith("\ufeff"): # "CSV UTF-8" of Excel, read as utf-8
       problems.append(f"field `{key[1:]}` carries a byte-order mark, read the file as utf-8-sig")
     elif not isinstance(key, str) or not key.isidentifier():
       wanted = re.sub(r"\W+", "_", str(key).strip()).strip("_").lower() or "field"
@@ -436,7 +436,7 @@ def _environments(base_dir, date_format:str|None, lang:str|None) -> tuple:
   if lang is not None and lang not in _SEPARATORS:
     raise ValueError(f"lang {lang!r} has no number format, use one of: {', '.join(_SEPARATORS)}")
   def make(markdown:bool) -> _Sandbox:
-    # autoescape in the body marks what `{% set %}` blocks, macros and `call` catch as markdown,
+    # Autoescape in the body marks what `{% set %}` blocks, macros and `call` catch as markdown,
     # so they are not escaped a second time.
     # Values themselves are escaped by `_literal`.
     env = _Sandbox(undefined=StrictUndefined, keep_trailing_newline=True, autoescape=markdown,
@@ -452,7 +452,7 @@ def _environments(base_dir, date_format:str|None, lang:str|None) -> tuple:
     if markdown:
       env.filters.update({"e": _literal, "escape": _literal,
         "forceescape": lambda value: _literal(str(value))})
-    # one record gives one document, and markdown has no use for HTML or JSON
+    # One record gives one document, and markdown has no use for HTML or JSON
     for name in ("random", "tojson", "urlize", "xmlattr"): del env.filters[name]
     del env.globals["lipsum"]
     return env

@@ -3,8 +3,8 @@
 """
 Word fields: values Word works out as it lays the pages out, as the page number and page count.
 
-Each is a run of marks - begin, instruction, separate, result, end -
-and its instruction may hold other fields, as `IF NUMPAGES > 1` holds `PAGE`.
+Each is a run of marks: begin, instruction, separate, result, end.
+Its instruction may hold other fields, as `IF NUMPAGES > 1` holds `PAGE`.
 Its runs carry its look: LibreOffice sets the one element of a simple field
 in the paragraph's style instead, whatever look the run inside it has.
 """

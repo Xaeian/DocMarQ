@@ -17,7 +17,7 @@ CLI:
 
 import sys, tomllib
 from dataclasses import dataclass
-from xaeian import FILE, DIR, PATH, Print, Color as c
+from xaeian import FILE, DIR, PATH, Print, Color as c, fmt_path
 from toml import get_meta
 
 p = Print()
@@ -271,7 +271,7 @@ def generate(package:str, folder:str|None=None, ci:bool=False) -> None:
   """
   pkg_dir = PATH.resolve(package)
   if not DIR.exists(pkg_dir):
-    p.err(f"{c.ORANGE}{pkg_dir}{c.END} is not a directory")
+    p.err(f"Package {fmt_path(pkg_dir)} is not a directory")
     sys.exit(1)
   project = scan(pkg_dir)
   repo = get_meta(pkg_dir)["repo"]
@@ -290,7 +290,7 @@ def generate(package:str, folder:str|None=None, ci:bool=False) -> None:
   if ci: written["ci.yml"] = generate_ci(project)
   for file, text in written.items():
     FILE.save(PATH.join(out, file), text)
-    p.ok(f"Generated {c.GREY}{out}/{c.END}{c.ORANGE}{file}{c.END}")
+    p.ok(f"Generated {fmt_path(PATH.join(out, file))}")
 
 #---------------------------------------------------------------------------------------------- CLI
 

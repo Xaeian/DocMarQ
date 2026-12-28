@@ -67,7 +67,7 @@ def split_frontmatter(md_text:str, warn:bool=True, strict:bool=False) -> tuple[d
 
   Only a YAML mapping counts as frontmatter.
   A block that parses to a scalar or a list is a document opening with a horizontal rule,
-  so the text is handed back whole - everything down to the next `---` is ordinary content.
+  so the text is handed back whole: all down to the next `---` is ordinary content.
   A block that looks like frontmatter but does not parse is dropped with a warning,
   since it was meant as metadata.
   `warn=False` drops it quietly, for text read a second time.
@@ -123,7 +123,7 @@ _DETAILS = (
   ("orcid", re.compile(r"(?:(?:https?://)?orcid\.org/)?(\d{4}-\d{4}-\d{4}-\d{3}[\dX])")),
   ("email", re.compile(r"([\w.%+'-]+@[\w-]+(?:\.[\w-]+)+)")),
 )
-# a word that only names the detail beside it, as `ORCID:` or `e-mail`
+# A word that only names the detail beside it, as `ORCID:` or `e-mail`
 _LABEL = re.compile(r"\b(?:orcid(?:\s+id)?|(?:e-?)?mail)\b[.:]*", re.IGNORECASE)
 
 def people(value) -> list[dict]:

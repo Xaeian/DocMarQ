@@ -5,7 +5,7 @@ Documentation-style DOCX: markdown content with a frontmatter banner around it.
 
 Page 1 gets the banner (id, version, status, dates, logo), later pages a compact header,
 every page a page number, and the end optional signing lines.
-The content itself is written by `docmarq.md`. Needs ``pip install docmarq[md]``.
+The content itself is written by `docmarq.md`. Needs `pip install docmarq[md]`.
 
 Example:
   >>> from docmarq.paper import md_to_docx, lang_style

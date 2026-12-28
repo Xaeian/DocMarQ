@@ -71,7 +71,7 @@ def spare_room_goes_to_growing_columns():
   assert _fit_columns([5, 5], [10, 20], 40, []) == pytest.approx([15, 25])
 
 def squeeze_shares_out_the_gaps():
-  # each column gives up the same share of its max - min gap
+  # Each column gives up the same share of its `max - min`
   assert _fit_columns([10, 10], [20, 60], 50, [0, 1]) == pytest.approx([15, 35])
 
 def cap_cuts_only_the_widest():

@@ -1,6 +1,6 @@
 # docmarq/structure.py
 
-"""Document structure - metadata, bookmarks, hyperlinks."""
+"""Metadata, bookmarks and hyperlinks."""
 from dataclasses import dataclass
 from datetime import datetime, timezone
 

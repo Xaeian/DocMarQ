@@ -1,13 +1,14 @@
 # tests/test_units.py
 
-"""Pure helpers - units, colors, margins, size ladders, align. Cheap and fast, no docx."""
+"""Helpers that need no document: units, colors, margins, size ladder, alignment."""
 
 import pytest
+from docmarq import DOCX
 from docmarq.utils import (
   to_mm, mm_to_emu, pt_to_emu, parse_color, rgb255, color_hex,
   parse_margin, smaller_size, tight_line_height,
 )
-from docmarq.constants import Align
+from docmarq.constants import Align, Defaults
 
 #-------------------------------------------------------------------------------------------- Units
 
@@ -30,6 +31,16 @@ def mm_to_emu_inch_is_914400():
 def pt_to_emu_point_is_12700():
   # 1 pt = 12700 EMU
   assert pt_to_emu(1) == 12700
+
+@pytest.mark.parametrize("unit", ["mm", "cm", "in", "pt", "px"])
+def lengths_left_out_keep_their_mm_in_any_unit(tmp_path, unit):
+  doc = DOCX(str(tmp_path / "u.docx"), unit=unit)
+  assert (doc.page_width, doc.page_height) == (210, 297)
+  assert doc.content_width == pytest.approx(210 - 2 * Defaults.MARGIN)
+  doc.columns(2)
+  assert doc.content_width == pytest.approx((210 - 2 * Defaults.MARGIN - 8) / 2)
+  given = DOCX(str(tmp_path / "g.docx"), unit=unit, width=to_mm(210) / to_mm(1, unit), margin=0)
+  assert given.content_width == pytest.approx(210)
 
 #------------------------------------------------------------------------------------------- Colors
 
@@ -88,11 +99,11 @@ def parse_margin_css_forms(value, expected):
   (16, 14),
 ])
 def smaller_size_steps_down_ladder(body, expected):
-  # per typographic ladder
+  # Per typographic ladder
   assert smaller_size(body) == expected
 
 def smaller_size_clamps_to_floor():
-  # body smaller than the floor returns the floor
+  # Body smaller than the floor returns the floor
   assert smaller_size(7, min_pt=7) == 7
 
 @pytest.mark.parametrize("size, expected", [
@@ -111,5 +122,5 @@ def tight_line_height_by_size(size, expected):
   ("JUSTIFY", "J"),
 ])
 def align_constants_match_pdfmarq(attr, code):
-  # cross-lib reuse: both libs share these single-char codes
+  # Cross-lib reuse: both libs share these single-char codes
   assert getattr(Align, attr) == code

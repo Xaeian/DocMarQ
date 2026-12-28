@@ -1,6 +1,6 @@
 # docmarq/utils.py
 
-"""Utility functions - unit conversion, color parsing, helpers."""
+"""Units, colors, font sizes and dates."""
 from datetime import date, datetime
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -40,9 +40,8 @@ def to_emu(value:float, unit:str="mm") -> int:
 
 #------------------------------------------------------------------------------- Typographic ladder
 
-# Word's font-size dropdown values - the de facto standard typographic ladder.
-# Jumps are non-linear: 12→14→16 skips 13/15 because those don't read well in print.
-# "One step smaller" should walk this list, not just subtract 1pt and hope for the best.
+# Font sizes of Word's dropdown, the ladder print has settled on: 12 → 14 → 16, with no 13 or 15.
+# One step smaller is one step down this list, not 1pt less.
 _SIZE_LADDER = (6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72)
 
 def smaller_size(body_pt:float, min_pt:float=7) -> float:
@@ -132,14 +131,14 @@ def parse_color(color:tuple|str|None) -> tuple[float, float, float]:
 
 def rgb255(color:tuple|str|None) -> tuple[int, int, int]:
   """
-  Parse color and return `(r,g,b)` 0-255 ints - the form `python-docx` `RGBColor` wants.
+  Parse a color into `(r,g,b)` of 0-255 ints, as `RGBColor` of `python-docx` takes it.
   Internal boundary helper for OOXML emission.
   """
   r, g, b = parse_color(color)
   return (int(round(r * 255)), int(round(g * 255)), int(round(b * 255)))
 
 def color_hex(color:tuple|str) -> str:
-  """Return `RRGGBB` uppercase hex string (no `#` prefix) - OOXML format."""
+  """Color as OOXML writes it: `RRGGBB` in uppercase, without `#`."""
   r, g, b = rgb255(color)
   return f"{r:02X}{g:02X}{b:02X}"
 

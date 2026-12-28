@@ -1,7 +1,7 @@
 # docmarq/inline.py
 
 """
-Rich inline runs - mixed-style spans within a single paragraph.
+Rich inline runs: spans of mixed styles in one paragraph.
 
 Emits Word runs (`<w:r>`) instead of PDF drawing ops.
 `python-docx` owns line-breaking and justification.
@@ -24,7 +24,7 @@ class RichSegment:
 
   `link_url` makes the run a clickable external hyperlink.
   `link_target` references an internal bookmark by name.
-  `code=True` flips the run to monospace family with subtle shading - matches markdown inline code.
+  `code=True` sets the run in monospace on light shading, as inline code of markdown.
   """
   text: str
   family: str|None = None # `None` → inherit current paragraph font

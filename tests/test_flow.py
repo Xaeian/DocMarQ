@@ -195,7 +195,7 @@ def head_rules_rule_the_ends_and_the_header_only(render):
   root = render("| a | b |\n| - | - |\n| 1 | 2 |\n| 3 | 4 |\n", table_rules="head",
     table_double=True, table_header_bg=None, table_zebra=False)
   borders = root.xpath("//w:tblBorders/*", namespaces=NS)
-  # the other sides none, so a template's table style draws no rule of its own
+  # The other sides none, so a template's table style draws no rule of its own
   assert {etree.QName(b).localname: b.get(f"{{{NS['w']}}}val") for b in borders} == {
     "top": "double", "bottom": "double", "left": "none", "right": "none", "insideH": "none",
     "insideV": "none"}
@@ -208,7 +208,7 @@ def code_block_size_sets_the_listing(render):
 
 def one_letter_words_keep_to_the_next_by_a_no_break_space(render):
   nbsp = "\u00a0"
-  # a letter of the language binds, a capital only where a sentence starts, a unit to its number
+  # A letter of the language binds, a capital only where a sentence starts, a unit to its number
   bound = bind_letters("Power 5 V z port, 50 W at a table I shows. W home", "aiouwz")
   assert bound == f"Power 5{nbsp}V z{nbsp}port, 50{nbsp}W at a{nbsp}table I shows. W{nbsp}home"
   assert bind_letters("a cat, 5 V", "") == "a cat, 5 V"
@@ -216,7 +216,7 @@ def one_letter_words_keep_to_the_next_by_a_no_break_space(render):
   assert opened == f"in (w{nbsp}case) and „w{nbsp}time”"
   def text(md:str, **style) -> str:
     return "".join(render(md, **style).xpath("//w:t/text()", namespaces=NS))
-  # across a soft break and emphasis, with the code left as written
+  # Across a soft break and emphasis, with the code left as written
   paragraph = "I saw a\ncat, **a** bird and `a b` code.\n"
   assert text(paragraph, bind_single_letters="a") == f"I saw a{nbsp}cat, a{nbsp}bird and a b code."
   assert nbsp not in text(paragraph)

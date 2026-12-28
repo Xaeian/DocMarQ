@@ -40,7 +40,7 @@ def preprocess_to_buffer(path:str):
   try:
     im = Image.open(path)
     if im.mode == "P":
-      # palette - convert so `getbbox` sees alpha
+      # Converted from a palette, so that `getbbox` sees alpha
       im = im.convert("RGBA")
     if im.mode in ("RGBA", "LA"):
       bbox = im.getbbox()

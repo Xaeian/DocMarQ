@@ -1,20 +1,16 @@
 # docmarq/md/mermaid.py
 
 """
-Mermaid diagram rendering with hybrid backends.
+Mermaid diagrams, drawn by the first backend that succeeds:
 
-Mermaid is a JavaScript-only library - no native Python implementation exists.
-We try multiple rendering backends in priority order and use the first one that succeeds:
-
-  1. `mermaid-cli` (`mmdc`) - local subprocess, best quality.
-     Requires Node.js plus `npm install -g @mermaid-js/mermaid-cli`.
-     Honors `DOCMARQ_MMDC_PUPPETEER_CONFIG` env var pointing at a JSON file with `executablePath`
-     if Chrome isn't on the default puppeteer cache path.
-  2. `mermaid.ink` - public HTTP service, used when `mmdc` is missing or fails.
-     **The diagram source is sent to a third-party server.**
-     Warns once per process;
-     `MarkdownStyle(mermaid_remote=False)` or `compile_to_png(remote=False)` keeps rendering local.
-  3. `None` - no backend succeeded, and the caller falls back to a code block.
+  1. `mmdc` of mermaid-cli, a local program: best quality, fully offline.
+     It needs Node.js and `npm install -g @mermaid-js/mermaid-cli`.
+     `DOCMARQ_MMDC_PUPPETEER_CONFIG` may name a JSON file with `executablePath`,
+     for a Chrome outside the default puppeteer cache.
+  2. `mermaid.ink`, a public HTTP service.
+     **It sends the diagram source to a third party**, and warns once per process.
+     `MarkdownStyle(mermaid_remote=False)` or `compile_to_png(remote=False)` turns it off.
+  3. `None` when both failed: the caller falls back to a plain code block.
 
 Output is always PNG since python-docx can't embed SVG.
 Results are cached to `~/.cache/marq/mermaid/{hash}.png`,
@@ -42,7 +38,7 @@ def _cache_key(
   """
   SHA1 over every input that affects rendering.
   Different theme, bg, scale, font or cli must produce a different cache file.
-  Font means family *and* directory - the same family name can resolve to a different TTF.
+  The font is its family and its directory, since one family name can resolve to different TTFs.
 
   pdfmarq builds this payload identically so both packages share entries;
   the field order is part of that contract.
@@ -125,7 +121,7 @@ def compile_to_png(
   `remote=False` blocks the mermaid.ink fallback, keeping the diagram source on this machine;
   rendering then fails instead and the caller emits a code block.
 
-  The returned path lives in the cache - caller MUST NOT delete it.
+  The returned path lives in the cache, so the caller never deletes it.
   """
   key = _cache_key(source, theme, background, scale,
     font_family or "", font_dir or "", cli)

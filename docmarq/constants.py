@@ -1,6 +1,6 @@
 # docmarq/constants.py
 
-"""Constants for DOCX library - units, page sizes, alignment, defaults."""
+"""Units, page sizes, alignment and defaults."""
 from dataclasses import dataclass
 
 # OOXML uses EMU (English Metric Units): 1 inch = 914400 EMU = 25.4 mm
@@ -93,10 +93,10 @@ class Defaults:
   FONT_MODE = "Regular"
   LINE_HEIGHT = 1.15
   UNIT = "mm"
-  # Heading palette - GitHub-light
+  # Headings as in GitHub's light theme
   HEAD_COLOR = (0.09, 0.11, 0.13) # near-black #1f2328
   RULE_COLOR = (0.82, 0.84, 0.87) # light grey #d0d7de (h1/h2 underline)
-  # h1..h6 sizes in pt.
+  # Sizes of h1 to h6 in pt
   HEAD_SIZES = (20, 16, 13, 11, 11, 11)
   HEAD_UNDERLINE_LEVELS = (1, 2) # which heading levels get bottom border
   # Inline `code` runs, as 0-1 tuples so `color_hex` emits `1F2328` / `F2F4F6`.

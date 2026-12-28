@@ -179,7 +179,7 @@ def strict_frontmatter_without_pyyaml_raises(monkeypatch):
     split_frontmatter("---\ntitle: T\n---\n\nBody.\n", strict=True)
 
 def frontmatter_dates_stay_dates_and_nothing_is_none():
-  # dates and times stay typed, and `null` and `~` mean no value
+  # Dates and times stay typed, and `null` and `~` mean no value
   from datetime import date, datetime
   data, _ = split_frontmatter("---\nat: 2026-10-07T10:00:00\nday: 2026-10-07\na: null\nb: ~\n"
     "---\n\nBody.\n")
@@ -187,7 +187,7 @@ def frontmatter_dates_stay_dates_and_nothing_is_none():
     "a": None, "b": None}
 
 def frontmatter_aliases_are_refused():
-  # a few lines of aliases can stand for gigabytes of text
+  # A few lines of aliases can stand for gigabytes of text
   with pytest.raises(ValueError):
     split_frontmatter("---\na: &x [1]\nb: *x\n---\n\nBody.\n", strict=True)
 
@@ -207,7 +207,7 @@ def banner_prints_id_and_version_as_written(tmp_path):
   ("# Report ![logo](x.png)", "Report", False),
 ])
 def repeated_title_drops_only_when_nothing_else_goes_with_it(tmp_path, heading, title, dropped):
-  # parsed by the engine, with its math and footnote plugins
+  # Parsed by the engine, with its math and footnote plugins
   from docmarq.md import MarkdownRenderer
   from docmarq.paper.render import _skip_matching_h1
   tokens = MarkdownRenderer(DOCX(str(tmp_path / "t.docx"))).parse(heading + "\n\nBody.\n")

@@ -28,9 +28,7 @@ def _default_callout_colors() -> dict:
 @dataclass
 class MarkdownStyle:
   """Visual style for markdown rendering. GitHub-light defaults."""
-  # Fonts - both ship with Windows out of the box (Vista+),
-  # so Word users don't need to install anything.
-  # Calibri is the canonical Office body font, Consolas its companion monospace.
+  # Both fonts ship with Windows, so a Word user installs nothing
   font_body: str = "Calibri"
   font_head: str = "Calibri"
   font_mono: str = "Consolas"
@@ -48,7 +46,7 @@ class MarkdownStyle:
 
   # Paragraph gap in mm. Converted to Word's pt-based `space_after` at apply time.
   para_gap: float = 3
-  # mm the first line of a body paragraph starts in, as books and journals set text.
+  # Indent in mm of the first line of a body paragraph, as books and journals set text.
   # A paragraph of a list, a quote or a footnote keeps flush,
   # and so does one opening in lowercase under a formula, going on with its sentence.
   first_indent: float = 0
@@ -67,7 +65,7 @@ class MarkdownStyle:
   h2_underline: bool = True
   # Face of the headings: `Regular`, `Bold`, `Italic` or `BoldItalic`.
   head_mode: str = "Bold"
-  # mm above a heading, on top of the paragraph gap, and below it.
+  # Gaps in mm above a heading, on top of the paragraph gap, and below it.
   # `None` keeps the gaps of each level: 10/4, 8/3, 6/3, 4/2, 3/2 and 3/2 pt.
   head_gap_top: float|None = None
   head_gap_bot: float|None = None
@@ -132,9 +130,9 @@ class MarkdownStyle:
   mermaid_scale: float = 3 # PNG oversampling factor
   mermaid_cli: str = "mmdc" # CLI binary name / path
 
-  # Colors (rgb 0-1) - GitHub-light palette
+  # Colors of GitHub's light theme, RGB 0-1
   body_color: tuple = (0.09, 0.11, 0.13) # #1f2328
-  head_color: tuple = (0.09, 0.11, 0.13) # Word's `Heading 1..6`, and a letter's title
+  head_color: tuple = (0.09, 0.11, 0.13) # `Heading 1..6` of Word, and a letter's title
   muted_color: tuple = (0.40, 0.44, 0.50) # for blockquote text
   link_color: tuple = (0.03, 0.41, 0.85) # #0969da
   code_inline_color: tuple = (0.09, 0.11, 0.13)
@@ -147,7 +145,7 @@ class MarkdownStyle:
   # Inert: `==mark==` stays literal text.
   # Kept so a pdfmarq style carries over.
   mark_bg: str = "yellow"
-  hr_thick: float = 0.5 # pt - rules and signing lines, kept by Word in eighths of a point
+  hr_thick: float = 0.5 # pt, of rules and signing lines, kept by Word in eighths of a point
 
   # Image sizing (mm)
   image_max_h: float = 120 # cap block image height
@@ -155,7 +153,7 @@ class MarkdownStyle:
   inline_image_max_h: float = 5.5 # cap inline icons, at `body_size`
   cell_image_max_w: float = 60 # absolute cap on the width of an image cell's column
   cell_image_scale: float = 0.5 # an image cell renders at this share of its natural size
-  table_h_pad: float = 2 # mm horizontal padding of a table cell, as pdfmarq gives it
+  table_h_pad: float = 2 # mm at each side of the text of a cell, as in pdfmarq
 
   #----------------------------------------------------------------------------------------- Tables
 
@@ -178,7 +176,7 @@ class MarkdownStyle:
   link_root: str|None = None
   link_base: str = ""
 
-  # GitHub callout titles - override for localization
+  # Titles of callouts, which a language preset sets
   callout_label_note: str = "Note"
   callout_label_tip: str = "Tip"
   callout_label_important: str = "Important"

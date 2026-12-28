@@ -38,22 +38,22 @@ class LegalStyle(MarkdownStyle):
   title_size: float = 16 # pt
   title_caps: bool = False # lowercase letters as Word's small capitals
   title_gap: float = 8 # mm below the title, and above it under header rows
-  header_size: float = 10 # pt - place and date, sender, recipient, attachments
-  to_align: str = "R" # L | R: the recipient flush with the left or the right margin
+  header_size: float = 10 # pt, of place and date, sender, recipient, attachments
+  to_align: str = "R" # `L` or `R`: the margin the recipient is flush with
   ref_label: str = "Ref." # before `ref`: a case or reference number, bold, under the recipient
-  logo_align: str = "L" # L | C | R, and at a side the title and preamble may run beside it
+  logo_align: str = "L" # `L`, `C` or `R`: at a side, the title and preamble may run beside it
   logo_max_h: float = 20 # mm
   logo_max_w: float = 50 # mm
-  # strftime syntax, applied to a YAML date or an ISO `YYYY-MM-DD` text.
+  # `strftime` syntax, applied to a YAML date or an ISO `YYYY-MM-DD` text
   date_format: str = "%Y-%m-%d"
 
   # End of the document: signing lines, then the attachments listed in frontmatter.
   # `sign` takes `True`, a `sign_labels` scenario, or a list of labels drawn verbatim.
   sign: bool|str|list = False
   sign_labels: dict = field(default_factory=default_sign_labels)
-  sign_gap: float = 20 # mm - blank space above the line, for the handwriting
-  sign_w: float = 70 # mm - width of one line
-  sign_size: float = 9 # pt - label
+  sign_gap: float = 20 # mm of blank space above the line, for the handwriting
+  sign_w: float = 70 # mm, the width of one line
+  sign_size: float = 9 # pt, of the label
   # Signing lines and attachments together at the bottom margin of the page the text ends on.
   sign_bottom: bool = False
   attachments_label: str = "Attachments"

@@ -18,9 +18,9 @@ from docx.text.paragraph import Paragraph
 from .utils import text_element
 
 _CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"
-# the notes of a template saved by Word load as a story a note and its pictures can join
+# The notes of a template saved by Word load as a story a note and its pictures can join
 PartFactory.part_type_for.setdefault(_CONTENT_TYPE, StoryPart)
-_TEXT_STYLE = "footnote text" # Word's own names, so its footnote tools take them up
+_TEXT_STYLE = "footnote text" # the names of Word itself, so its footnote tools take them up
 _MARK_STYLE = "footnote reference"
 # The separator and its continuation open every footnotes part, the ids Word gives them.
 _SEPARATORS = (
@@ -103,7 +103,7 @@ def add_note(document, host:Paragraph, mark:str|None) -> Note:
   run.append(reference)
   if mark is not None:
     reference.set(qn("w:customMarkFollows"), "1")
-    # an empty mark still needs a character after it, a space of the Symbol font as Word writes
+    # An empty mark still needs a character after it, a space of the Symbol font as Word writes
     run.append(text_element(mark) if mark else
       OxmlElement("w:sym", {qn("w:font"): "Symbol", qn("w:char"): "F020"}))
   host._p.append(run)

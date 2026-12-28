@@ -3,10 +3,10 @@
 """Core: continuous sections with columns, the write target `into()`, fields, hyphenation."""
 
 import pytest
-from docmarq import DOCX
+from docmarq import DOCX, TableStyle
 from docmarq.md import MarkdownRenderer, MarkdownStyle
 from docmarq.fields import page_fields_if_many
-from conftest import MARGIN, NS, docx_xml
+from conftest import MARGIN, NS, docx_xml, twips
 
 @pytest.fixture
 def doc(tmp_path):
@@ -109,6 +109,37 @@ def table_in_a_cell_is_sized_to_it(doc):
   inner = docx_xml(doc.path).xpath("//w:tc//w:tbl/w:tblPr/w:tblW/@w:w", namespaces=NS)
   assert int(inner[0]) == pytest.approx(80 * 1440 / 25.4, abs=2)
 
+def a_table_in_a_cell_starts_at_the_edge_of_the_cell(tmp_path):
+  doc = DOCX(str(tmp_path / "nested.docx"))
+  doc.table([["outside"]])
+  with doc.into(doc.grid([80])[0][0], 80): doc.table([["inside"]])
+  doc.save()
+  indents = docx_xml(doc.path).xpath("//w:tblInd/@w:w", namespaces=NS)
+  assert indents == [twips(TableStyle().cell_pad_h), "0", "0"] # outside, the grid, inside
+
+@pytest.mark.parametrize("unit, indent", [("mm", 4), ("cm", 0.4), ("cm", None)])
+def in_quote_draws_its_bar_where_blockquote_does(tmp_path, unit, indent):
+  doc = DOCX(str(tmp_path / "bar.docx"), unit=unit)
+  doc.blockquote("Beside a bar.", indent=indent)
+  doc.para("After one.")
+  color, width = doc.text_style.color, doc.content_width
+  with doc.in_quote(indent=indent):
+    doc.para("Beside a bar.")
+    assert doc.content_width == pytest.approx(width - 4)
+  assert doc.text_style.color == color
+  doc.para("After the other.")
+  doc.save()
+  root = docx_xml(doc.path)
+  def under(quote, para): return sum(int(root.xpath(f"string({p})", namespaces=NS) or 0) for p in
+    (f"{quote}/w:pPr/w:spacing/@w:after", f"//w:p[w:r/w:t='{para}']/w:pPr/w:spacing/@w:before"))
+  assert under("//w:p[w:pPr/w:pBdr]", "After one.") == under("//w:tc/w:p", "After the other.") > 0
+  def value(path): return float(root.xpath(f"string({path})", namespaces=NS))
+  thick, room = value("//w:pBdr/w:left/@w:sz"), value("//w:pBdr/w:left/@w:space")
+  middle = value("//w:pPr/w:ind/@w:left") - 20 * (room + thick / 16) # `sz` is in eighths of a pt
+  edge = value("//w:tblInd/@w:w") - value("//w:tcMar/w:left/@w:w")
+  assert edge == pytest.approx(middle, abs=1)
+  assert value("//w:tcBorders/w:left/@w:sz") == thick
+
 #----------------------------------------------------------------------------------- Words and text
 
 def hyphenation_sets_the_language_and_spares_headings(doc):
@@ -182,7 +213,7 @@ def page_number_field_shows_only_on_many_pages(doc):
   assert instr == ' IF  NUMPAGES  > 1 "Page  PAGE  of \\" NUMPAGES \\"" "" '
   marks = footer.xpath("//w:fldChar/@w:fldCharType", namespaces=NS)
   assert marks.count("begin") == marks.count("end") == 4
-  # the stored result is empty, so a reader that never updates fields shows nothing
+  # The stored result is empty, so a reader that never updates fields shows nothing
   last_separate = max(i for i, m in enumerate(marks) if m == "separate")
   assert marks[last_separate + 1:] == ["end"]
 

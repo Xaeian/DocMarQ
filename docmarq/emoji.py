@@ -13,10 +13,10 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from .utils import text_element
 
-EMOJI_FONT = "Segoe UI Emoji" # Word on macOS puts Apple Color Emoji in its place
-# one emoji: a pictograph, or a symbol `U+FE0F` asks to show as one, as a heart, `©` or a keycap
+EMOJI_FONT = "Segoe UI Emoji" # on macOS Word puts Apple Color Emoji in its place
+# One emoji: a pictograph, or a symbol `U+FE0F` asks to show as one, as a heart, `©` or a keycap
 _ONE = r"(?:[\U0001F000-\U0001FAFF]|[#*0-9\u00A9\u00AE\u203C-\u2BFF]\uFE0F\u20E3?)"
-# emoji side by side, a selector after one and a joiner between two kept inside, never alone
+# Emoji side by side, a selector after one and a joiner between two kept inside, never alone
 _EMOJI = re.compile(rf"{_ONE}(?:\uFE0F|\u200D?{_ONE})*")
 _FONT_SLOTS = ("ascii", "hAnsi", "eastAsia", "cs")
 

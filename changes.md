@@ -1,5 +1,13 @@
 # Changes `docmarq`
 
+## `0.5.2` HTML, cover
+
+- `<br>`, `<b>`, `<i>` and `<code>` drawn as in pdfmarq
+- `legal.md_into` writes a letter or contract after your own pages, such as a cover
+- Fix: lists, tables, code and formulas in a quote no longer fall apart or out of it
+- Fix: a table inside a cell no longer runs past its edge
+- Fix: the page stays A4 under any `unit=`
+
 ## `0.5.1` Columns & layout
 
 - Two columns in any document, balanced by Word, `<!-- group wide -->` across the page

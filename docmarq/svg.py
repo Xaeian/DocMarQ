@@ -55,12 +55,12 @@ def svg_to_png_buffer(path:str):
   """
   Rasterize an SVG into a `BytesIO` of PNG bytes.
 
-  Returns `None` when the file cannot be rasterized - broken SVG, or no working backend.
+  Returns `None` for a broken SVG and without a working backend.
   Scaled to `SVG_TARGET_PX` so a small viewBox stays sharp at page width.
   svglib drops `<marker>` without a word, so arrowheads are expanded into plain shapes first.
   """
   try:
-    import_module("rlPyCairo") # renderPM loads its backend lazily - check here, fail fast
+    import_module("rlPyCairo") # `renderPM` loads its backend lazily, too late to answer `None`
     from svglib.svglib import load_svg_file, SvgRenderer
     from reportlab.graphics import renderPM
   except ImportError as e:

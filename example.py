@@ -1,3 +1,5 @@
+# example.py
+
 """
 Render a markdown file to DOCX via `docmarq`.
 
@@ -26,7 +28,7 @@ FONTS = dict(font_body="Calibri", font_mono="Consolas")
 def render(in_path:str) -> str:
   """Convert markdown at `in_path` to a sibling `.docx`. Returns output path."""
   in_path = PATH.resolve(in_path, read=False)
-  if not PATH.is_file(in_path):
+  if not FILE.exists(in_path):
     p.err(f"input not found | {c.RED}{in_path}{c.END}")
     sys.exit(1)
   out_path = PATH.with_suffix(in_path, ".docx")

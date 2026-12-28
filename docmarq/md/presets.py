@@ -18,7 +18,7 @@ from .style import MarkdownStyle
 
 #------------------------------------------------------------------------------------------ Presets
 
-# `en` keeps the `MarkdownStyle` defaults - empty preset is intentional.
+# `en` keeps the `MarkdownStyle` defaults, so its preset is empty
 LANG_PRESETS: dict[str, dict] = {
   "en": {},
   "pl": {

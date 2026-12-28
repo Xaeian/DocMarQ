@@ -4,8 +4,8 @@
 Markdown → DOCX content: what a markdown document says, written after the last block of a `DOCX`.
 
 Walks `markdown-it-py` tokens and emits `DOCX` API calls.
-Word's native layout - page breaks, keep-with-next on heading styles, paragraph spacing -
-does the heavy lifting, so this renderer is a token dispatcher with an inline state machine.
+Word lays the text out itself: breaks pages, keeps headings with their text, spaces paragraphs.
+So this renderer only dispatches tokens and tracks the state of a line.
 
 Pure helpers live in sibling modules: `tokens` (attributes, closing tokens, directives),
 `slug` (heading slugs and anchor resolution), `image_utils` (Pillow preprocessing and sizing),
@@ -42,7 +42,8 @@ from .style import MarkdownStyle
 from .frontmatter import split_frontmatter
 from ..warn import caller_level
 from .tokens import (get_attr, find_close, CALLOUT_RE, bind_children,
-  is_pagebreak_directive, is_group_open_directive, is_group_close_directive, group_options)
+  is_pagebreak_directive, is_group_open_directive, is_group_close_directive, group_options,
+  html_tag, SWITCHES, BREAK)
 from . import slug, image_utils, mermaid
 from .math import latex_to_omath, MathConversionError, build_omath_para, pop_tag, render_math_png
 
@@ -167,8 +168,8 @@ class MarkdownRenderer:
     self._md = md
     self._list_depth = 0
     self._after_math = False # the block written last was a formula, a sentence maybe going on
-    # Pre-scanned slugs for `[text](#slug)` internal links - built before the first token
-    # so broken anchors render as plain text, never as dangling Word hyperlinks.
+    # Slugs `[text](#slug)` links may name, gathered before the first token is written:
+    # a broken anchor is plain text then, never a dangling hyperlink.
     self._known_slugs: set[str] = set() # populated by `index()`
     self._slug_uses: dict = {} # slug → times used, for numbering repeats
     self._anchors = "" # prefix of this document's bookmark names, set by `index()`
@@ -332,8 +333,8 @@ class MarkdownRenderer:
     """
     Render group content with Word `keep_with_next` chaining.
 
-    Word handles pagination itself - we tell it to keep our paragraphs together
-    via `<w:keepNext/>` on each paragraph except the last in the group.
+    Word breaks the pages itself, told to keep the paragraphs together
+    by `<w:keepNext/>` on each of the group but the last.
     Tables embedded in the group don't get special handling
     (no clean public API for whole-table keep-together);
     their leading paragraph's `keep_with_next` keeps them tethered to it,
@@ -458,13 +459,14 @@ class MarkdownRenderer:
     Inherits size/color from the Heading style.
     Overrides the font when `font_head` is set.
     """
-    state = {"bold": False, "italic": False, "strike": False}
+    state = {"bold": False, "italic": False, "strike": False, "code": False}
     font_head = self.style.font_head
     for c in self._children(inline_token):
       ct = c.type
       if ct == "text":
         run = p.add_run(c.content)
-        if font_head: run.font.name = font_head
+        if state["code"]: run.font.name = self.style.font_mono
+        elif font_head: run.font.name = font_head
         if state["bold"]: run.bold = True
         if state["italic"]: run.italic = True
         if state["strike"]: run.font.strike = True
@@ -487,6 +489,15 @@ class MarkdownRenderer:
         self._append_inline_math(p, c.content, None, color_hex)
       elif ct == "softbreak": p.add_run(c.content or " ")
       elif ct == "hardbreak": p.add_run("\n")
+      elif ct == "html_inline": self._html_state(html_tag(c), state, lambda: p.add_run("\n"))
+
+  @staticmethod
+  def _html_state(tag:str, state:dict, line_break):
+    """An inline HTML tag of the whitelist applied: emphasis or code switched, or a line broken."""
+    if tag in BREAK: line_break()
+    for opens, closes, key in SWITCHES:
+      if tag in opens: state[key] = True
+      elif tag in closes: state[key] = False
 
   #-------------------------------------------------------------------------------------- Paragraph
 
@@ -523,7 +534,7 @@ class MarkdownRenderer:
     A state-machine walk of the inline children,
     each one or more `doc.text()` / `doc.link()` / `doc.line_break()` calls.
     """
-    state = {"bold": False, "italic": False, "strike": False,
+    state = {"bold": False, "italic": False, "strike": False, "code": False,
       "link_url": None, "link_target": None}
 
     def kwargs():
@@ -543,9 +554,9 @@ class MarkdownRenderer:
         elif state["link_url"]:
           self.doc.link(c.content, url=state["link_url"], color=self.style.link_color, **kwargs())
         else:
-          self.doc.text(c.content, **kwargs())
+          self.doc.text(c.content, code=state["code"], **kwargs())
       elif ct == "code_inline":
-        # Inherits wrapping bold/italic/strike - e.g. `*foo `code` bar*`.
+        # Takes the bold, italic or strike around it, as in `*foo `code` bar*`
         self.doc.text(c.content, code=True, **kwargs())
       elif ct == "strong_open": state["bold"] = True
       elif ct == "strong_close": state["bold"] = False
@@ -568,6 +579,7 @@ class MarkdownRenderer:
         self._render_inline_math(c.content)
       elif ct == "softbreak": self.doc.text(c.content or " ") # a no-break space after a bound word
       elif ct == "hardbreak": self.doc.line_break()
+      elif ct == "html_inline": self._html_state(html_tag(c), state, self.doc.line_break)
       elif ct == "image": self._render_inline_image(c)
       elif ct == "footnote_ref":
         # `[^N]` → superscript `[1]` link style.
@@ -663,7 +675,7 @@ class MarkdownRenderer:
           self.write_inline(inline)
           first_block = False
         else:
-          # Continuation paragraph inside a list item - plain para
+          # A further paragraph of the item is a plain one
           self._render_paragraph(inline)
         k += 3
       elif tt == "bullet_list_open": k = self._render_list(tokens, k, ordered=False)
@@ -682,53 +694,54 @@ class MarkdownRenderer:
   def _spacing_for(idx:int, total:int, before:float, after:float) -> tuple[float, float]:
     """
     Pick `(space_before, space_after)` for paragraph `idx` in a group of `total`.
-    First gets `before`, last gets `after`, inner gets 0/0 -
-    so the left bar reads as one continuous block rather than stacked stripes.
+    The first gets `before`, the last `after`, the others 0,
+    so the left bar reads as one block and not as stacked stripes.
     """
     if total <= 1: return (before, after)
     if idx == 0: return (before, 0)
     if idx == total - 1: return (0, after)
     return (0, 0)
 
-  # Quote content is flattened to `inline` tokens;
-  # a fence carries its text on `token.content` instead, so it would vanish.
-  # Reported, not dropped silently.
-  _QUOTE_UNSUPPORTED = ("fence", "code_block")
-
-  def _collect_blockquote_inlines(self, tokens:list[Token], start:int, end:int) -> list[Token]:
-    """
-    Flat list of every `inline` token directly inside the blockquote.
-    Nested blockquotes / lists / code blocks not supported -
-    they'd require recursion and per-block grouping.
-    """
-    out = []
-    dropped = []
-    j = start + 1
-    while j < end:
-      t = tokens[j]
-      if t.type == "inline": out.append(t)
-      elif t.type in self._QUOTE_UNSUPPORTED: dropped.append(t)
-      j += 1
-    if dropped:
-      warnings.warn(
-        f"{len(dropped)} code block(s) inside a blockquote are not rendered; "
-        "move them outside the `>` quote to keep the content",
-        RuntimeWarning, stacklevel=2,
-      )
-    return out
+  # A quote of these tokens alone is set as paragraphs, any other in a cell.
+  # HTML blocks draw nothing in a quote.
+  _QUOTE_PARAGRAPHS = {"paragraph_open", "inline", "paragraph_close", "html_block"}
 
   def _render_blockquote(self, tokens:list[Token], start:int) -> int:
+    """
+    A quote, or a GitHub callout, its coloured title over the text.
+    Paragraphs stand each beside the bar, spaced so that it reads as one;
+    a list, table, code or formula among them takes the quote into a cell beside its bar.
+    """
+    s = self.style
     end = find_close(tokens, start, "blockquote_open", "blockquote_close")
-    callout_type = self._detect_callout(tokens, start, end) # `> [!NOTE]` form
-    if callout_type: return self._render_callout(tokens, start, end, callout_type)
-    inlines = self._collect_blockquote_inlines(tokens, start, end)
-    total = len(inlines)
-    for idx, inline in enumerate(inlines):
-      sb, sa = self._spacing_for(idx, total, 3, 3)
-      self.doc.blockquote(text=None,
-        border_color=self.style.quote_border,
-        text_color=self.style.muted_color,
-        space_before=sb, space_after=sa)
+    inner = tokens[start + 1:end]
+    kind = self._detect_callout(tokens, start, end) # `> [!NOTE]` form
+    bar, tint = s.callout_colors.get(kind, (s.quote_border, s.muted_color))
+    title = getattr(s, f"callout_label_{kind}", kind.title()) if kind else ""
+    if kind:
+      at = next(i for i, t in enumerate(inner) if t.type == "inline")
+      body = self._strip_callout_marker(inner[at])
+      if body: inner[at] = body
+      else: del inner[at - 1:at + 2] # the marker stood alone in its paragraph
+    if any(t.type not in self._QUOTE_PARAGRAPHS for t in inner):
+      with self.doc.in_quote(bar, s.muted_color):
+        if title:
+          self.doc.para().text(title, bold=True, color=tint)
+          self.doc.paragraph.paragraph_format.space_after = Pt(0)
+          self.doc.track_block_spacing(0)
+        self._render_tokens(inner)
+      return end + 1
+    lines = [t for t in inner if t.type == "inline"]
+    total = len(lines) + bool(title)
+    def beside_bar(idx:int, color:tuple):
+      before, after = self._spacing_for(idx, total, 3, 3)
+      self.doc.blockquote(border_color=bar, text_color=color,
+        space_before=before, space_after=after)
+    if title:
+      beside_bar(0, tint)
+      self.doc.text(title, bold=True, color=tint)
+    for idx, inline in enumerate(lines, total - len(lines)):
+      beside_bar(idx, s.muted_color)
       self._body_look()
       self.write_inline(inline)
     return end + 1
@@ -749,42 +762,6 @@ class MarkdownRenderer:
       j += 1
     return None
 
-  def _render_callout(
-    self, tokens:list[Token], start:int, end:int,
-    kind:str,
-  ) -> int:
-    """
-    Render a GitHub callout: colored title row + body in muted blockquote.
-    All paragraphs in the group share tight inner spacing
-    so the left bar reads as a single continuous block regardless of body length.
-    """
-    label = getattr(self.style, f"callout_label_{kind}", kind.title())
-    border_rgb, text_rgb = self.style.callout_colors.get(kind,
-      (self.style.quote_border, self.style.muted_color))
-    inlines = self._collect_blockquote_inlines(tokens, start, end)
-    # Strip the `[!TYPE]` marker from the FIRST inline's children.
-    # markdown-it puts marker + body into a single inline (soft-broken),
-    # so we can't just skip the whole inline - we'd lose the body that follows the marker line.
-    body_inlines = []
-    if inlines:
-      stripped = self._strip_callout_marker(inlines[0])
-      if stripped is not None:
-        body_inlines.append(stripped)
-      body_inlines.extend(inlines[1:])
-    total = 1 + len(body_inlines)
-    sb, sa = self._spacing_for(0, total, 3, 3)
-    self.doc.blockquote(text=None, border_color=border_rgb, text_color=text_rgb,
-      space_before=sb, space_after=sa)
-    self.doc.text(label, bold=True, color=text_rgb)
-    for j, inline in enumerate(body_inlines):
-      sb, sa = self._spacing_for(j + 1, total, 3, 3)
-      self.doc.blockquote(text=None, border_color=border_rgb,
-        text_color=self.style.muted_color,
-        space_before=sb, space_after=sa)
-      self._body_look()
-      self.write_inline(inline)
-    return end + 1
-
   @staticmethod
   def _strip_callout_marker(inline_token:Token) -> Token|None:
     """
@@ -802,7 +779,7 @@ class MarkdownRenderer:
       if new_children and new_children[0].type in ("softbreak", "hardbreak"):
         new_children.pop(0)
     if not new_children: return None
-    # `Token(type, tag, nesting)` - copy remaining fields manually.
+    # `Token` takes three fields, the others are copied by hand
     clone = type(inline_token)(inline_token.type, inline_token.tag,
       inline_token.nesting)
     clone.children = new_children
@@ -832,10 +809,8 @@ class MarkdownRenderer:
     Append inline math to paragraph `p` (works for body paragraphs and headings).
     Native OMML first, an image when conversion fails.
 
-    `size_halfpt=None` lets the math runs inherit the paragraph's run size -
-    used for headings so `# Result $x^2$` sizes the formula to the heading, not the body.
-    Body callers pass the explicit body size
-    so a non-default `font_size` doesn't fall back to Word's 11pt Normal default.
+    `size_halfpt=None` leaves a formula the size of its paragraph, as a heading wants.
+    Body text passes its own size, or a formula would fall back to the 11pt of Word's `Normal`.
     """
     try:
       omath = latex_to_omath(latex, size_halfpt=size_halfpt,
@@ -863,7 +838,7 @@ class MarkdownRenderer:
         self._render_math_block_image(latex, tag)
         return
       p = self._tagged_equation_para(tag)
-      # order in the XML is the order on the line: tab, equation, tab, label
+      # Order in the XML is the order on the line: tab, equation, tab, label
       p._p.insert(list(p._p).index(p.runs[-1]._r), omath)
       self.doc.track_block_spacing(self.doc.text_style.space_after or 0)
       return
@@ -907,9 +882,8 @@ class MarkdownRenderer:
     """
     Render `latex` to a PNG and embed it inline in paragraph `p`,
     dropped onto the text baseline.
-    Last resort (no matplotlib, or mathtext also can't parse it):
-    render the LaTeX body as inline `code` - never the raw `$...$` delimiters,
-    so the no-`$`-leak contract holds.
+    Without matplotlib, or when mathtext cannot parse it either,
+    the LaTeX body is written as inline `code`, never with its `$`.
     """
     body_pt = self.doc.text_style.font_size or Defaults.FONT_SIZE
     result = render_math_png(latex, fontsize_pt=body_pt,
@@ -943,7 +917,7 @@ class MarkdownRenderer:
     result = render_math_png(latex, fontsize_pt=body_pt * 1.25,
       color=self.style.body_color, fontset=self.style.math_fontset)
     if result is None:
-      # Render the LaTeX body as centered code - never echo the `$$` delimiters.
+      # The LaTeX body as centered code, never with its `$$`
       self._warn_math_fallback()
       self.doc.para(align=Align.CENTER)
       self.doc.text(latex + (f"  {tag}" if tag else ""), code=True)
@@ -1078,11 +1052,9 @@ class MarkdownRenderer:
     Insert image scaled per DSL overrides with `style.image_max_h` cap.
 
     Every image goes through Pillow to:
-      1. Crop transparent padding - Word renders the full transparent canvas,
-         causing visible right-shift / shrunk content.
-      2. Normalize format - JPEGs with APP2 ICC profile are rejected by python-docx;
-         re-saving as PNG fixes it.
-      3. Rasterize SVG (python-docx has no SVG support).
+      1. Crop transparent padding, which Word shows and which shifts and shrinks the picture.
+      2. Save it as PNG, since `python-docx` rejects a JPEG with an ICC profile.
+      3. Rasterize an SVG, which `python-docx` cannot take.
 
     `dsl.align` is applied to the paragraph after the insert.
     """
@@ -1103,7 +1075,7 @@ class MarkdownRenderer:
     `generated` marks a raster made here from vector source,
     which carries no resolution the width has to respect.
     """
-    # The buffer is a re-save - DPI comes from the source. Vector has none.
+    # The buffer is a re-save, so DPI comes from the source, and a vector has none
     dpi = None if generated or is_svg(path) else image_utils.read_dpi(path)
     buf = preprocess_to_buffer(path)
     src = path if buf is None else buf
@@ -1149,8 +1121,7 @@ class MarkdownRenderer:
 
   def _fallback_mermaid_code(self, source:str):
     """
-    Render mermaid source as a regular fenced code block -
-    used when `mmdc` is unavailable or the diagram fails to compile.
+    Render the mermaid source as a plain code block, when no backend drew the diagram.
     """
     self.doc.code_block(
       source,
@@ -1215,7 +1186,7 @@ class MarkdownRenderer:
       pass # the author's own title, its level and its word, right above the entries
     elif label:
       title = self.style.footnote_word if label is True else label
-      # as an author's `## ` heading: its font, and an anchor for links
+      # As an author's `## ` heading: its font, and an anchor for links
       self._render_heading(self._md.parseInline(title)[0], 2)
     else:
       self._hr()
@@ -1373,7 +1344,7 @@ class MarkdownRenderer:
         # A cell of text and pictures holds a string: the picture cannot travel, its alt can
         parts.append(f"[{(c.content or '').strip() or get_attr(c, 'src')}]")
       elif c.type == "softbreak": parts.append(" ")
-      elif c.type == "hardbreak": parts.append("\n")
+      elif c.type == "hardbreak" or html_tag(c) in BREAK: parts.append("\n")
     return "".join(parts)
 
 #------------------------------------------------------------------------------------------ Helpers
@@ -1431,7 +1402,7 @@ def top_blocks(tokens:list[Token]) -> list[tuple[int, int]]:
       close = _group_close(tokens, i)
       end = len(tokens) if close is None else close + 1
     elif t.nesting == 1:
-      # matched by type and depth: the footnote plugin opens each note at level 0 too
+      # Matched by type and depth: the footnote plugin opens each note at level 0 too
       end = find_close(tokens, i, t.type, t.type.replace("_open", "_close")) + 1
     else:
       end = i + 1

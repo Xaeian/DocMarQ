@@ -1,6 +1,6 @@
 # docmarq/layout.py
 
-"""Page geometry - section configuration mirroring Word's section model."""
+"""Page geometry, set per section as Word does."""
 from dataclasses import dataclass
 from .constants import Defaults
 

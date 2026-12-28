@@ -147,7 +147,7 @@ def a_table_with_unknown_rules_refuses_before_it_is_made(tmp_path):
 #------------------------------------------------------------------------------------------- Styles
 
 def style_presets_are_independent_copies():
-  # each access must yield a fresh `Style` so users can't mutate shared state
+  # Each access must yield a fresh `Style` so users can't mutate shared state
   a = Styles.BOLD
   b = Styles.BOLD
   assert a is not b

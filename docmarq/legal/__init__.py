@@ -6,7 +6,7 @@ Letters, statements and contracts: markdown content with a letter header and a s
 Frontmatter holds the facts of the document:
 `title`, `place`, `date`, `from`, `to`, `ref`, `logo`, `attachments`.
 The style holds the look: columns, justification, signing lines, fonts.
-The content itself is written by `docmarq.md`. Needs ``pip install docmarq[md]``.
+The content itself is written by `docmarq.md`. Needs `pip install docmarq[md]`.
 
 Example:
   >>> from docmarq.legal import md_to_docx, md_parallel_to_docx, lang_style
@@ -18,11 +18,12 @@ Example:
 
 from .style import LegalStyle
 from .presets import lang_style, LANG_PRESETS
-from .render import md_to_docx, md_parallel_to_docx
+from .render import md_to_docx, md_into, md_parallel_to_docx
 
 __all__ = [
   "LegalStyle",
   "md_to_docx",
+  "md_into",
   "md_parallel_to_docx",
   "lang_style",
   "LANG_PRESETS",

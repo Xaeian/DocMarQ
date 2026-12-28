@@ -13,7 +13,7 @@ LETTER = ('---\ntitle: Contract\ndate: "{{ signed }}"\n'
   'to: ["{{ name }} {{ surname }}", "{{ city }}"]\n---\n\n'
   "Contract with **{{ name }} {{ surname }}**.\n")
 ROW = {"name": "Jan", "surname": "Kowalski", "city": "Gdynia", "signed": "2026-01-12"}
-# values markdown or the preprocessing of both libraries would read as syntax
+# Values markdown or the preprocessing of both libraries would read as syntax
 VALUES = ["Kowalski (junior)", "[A]", "(hereinafter: Contractor)", "1) Jan", "1. May Street 3",
   "note :smile:", "a\\b", "x_y_z", "<!-- pagebreak -->", "$5 and $6", "==mark==", "~sub~",
   "^sup^", "# h", "> q", "- item", "+ item", "a | b", "**b**", "`c`", "Kowalska-Nowak",
@@ -101,7 +101,7 @@ def empty_cell_takes_the_default():
   assert fill('---\nvars:\n  s: "30,50"\n---\n{{ s }}', {"s": " "}) == "30,50"
 
 def value_loses_its_outer_whitespace():
-  # a final newline would print a backslash, four leading spaces would start a code block
+  # A final newline would print a backslash, four leading spaces would start a code block
   assert fill("x\n\n{{ a }}", {"a": "    code\n"}) == "x\n\ncode"
 
 @pytest.mark.parametrize("template", ["{% set x %}{{ v }}{% endset %}{{ x }}",
@@ -288,13 +288,13 @@ def column_named_like_a_dict_method_reads_the_column():
   template = "{% for p in rows %}{{ p.items }} {{ p.values }} {{ p.update }}{% endfor %}"
   assert fill(template, {"rows": rows}) == "3 a b"
   assert merge("{{ order.items }}", [{"order": {"items": "5"}}])[0].text == "5"
-  # without such a key, the method
+  # Without such a key, the method
   assert fill("{{ d.items() | list | length }}", {"d": {"a": "1"}}) == "1"
 
 #--------------------------------------------------------------------------------------------- Rows
 
 def rows_of_a_dict_reader_fill_as_they_are():
-  # reading the file is the caller's, and `csv.DictReader` gives mappings of text as most do
+  # Reading the file is the caller's, and `csv.DictReader` gives mappings of text as most do
   rows = list(csv.DictReader(io.StringIO("name;surname\nJan;Kowalski\nAnna;Nowak\n"),
     delimiter=";"))
   assert [d.text for d in merge("{{ name }} {{ surname }}", rows)] \

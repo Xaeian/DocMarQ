@@ -59,7 +59,7 @@ def content_widths(
   asks = [[_ask(cell, family, size_pt, r < bold_rows) for cell in row]
     for r, row in enumerate(rows)]
   line_h = size_pt * CELL_LINE_SPACING / MM_TO_PT
-  # the slack splits between the two sides of a column
+  # The slack splits between the two sides of a column
   widths, _ = _layout_columns(asks, ncols, total, pad + _FIT_SLACK_MM / 2, line_h,
     _IMAGE_BALANCE_BIAS)
   return widths
@@ -100,7 +100,7 @@ def _fit_columns(
   HTML-style auto layout: widths that sum to `total`, each column between its min and max.
 
   Room to spare goes in equal shares to the `grow` columns, or to all when none may grow.
-  A squeeze shrinks each column toward its min, in proportion to its max - min gap.
+  A squeeze shrinks each column toward its min, in proportion to its `max - min`.
   Minimums wider than `total` go to `_cap_widths`.
   """
   if not col_max: return []
@@ -203,8 +203,7 @@ def _balance_image_cols(
 ) -> tuple[list[float], list[float]]:
   """
   Reflow widths so a pure-image col's height matches its widest text-col partner.
-  Mixed cols (both image and text rows) are skipped -
-  they need full text width and balancing would truncate text.
+  A column of both images and text is skipped: its text needs the full width.
 
   Per image col `i` paired with text col `j`:
     image_h(w_i) = w_text_i × aspect_mean
@@ -231,15 +230,15 @@ def _balance_image_cols(
       k = row[tc].high * line_h_mm
       if k > K: K = k
     if K <= 0: continue
-    # bias < 1 targets image_h = text_h × bias (smaller image for short text);
-    # equivalent to inflating K by 1/bias².
+    # A `bias` under 1 aims at `image_h = text_h × bias`, a smaller image beside short text,
+    # which is `K` inflated by `1/bias²`.
     K = K / (bias ** 2)
     budget = col_widths[ic] + col_widths[tc]
     pad2 = 2 * h_pad
     # Work in text widths directly: budget_text = (w_i + w_j) − 4·h_pad
     budget_text = budget - 2 * pad2
     if budget_text <= 0: continue
-    # quadratic: aspect·w_i² − aspect·budget_text·w_i + K = 0
+    # Solves `aspect·w_i² − aspect·budget_text·w_i + K = 0`
     a = aspect
     b = -aspect * budget_text
     c = K
@@ -274,7 +273,7 @@ _AFTER_BORDERS = ("w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook", "w:tblCap
 # `w:tcPr` children that follow `w:tcBorders`
 _AFTER_TC_BORDERS = ("w:shd", "w:noWrap", "w:tcMar", "w:textDirection", "w:tcFitText",
   "w:vAlign", "w:hideMark")
-# sides of `w:tcBorders` in schema order, `left` and `right` the transitional names of the ends
+# Sides of `w:tcBorders` in schema order, `left` and `right` the transitional names of the ends
 _CELL_SIDES = ("top", "left", "start", "bottom", "right", "end", "insideH", "insideV", "tl2br",
   "tr2bl")
 
@@ -286,7 +285,7 @@ def apply_table_borders(table, color:tuple|str, size_pt:float, sides:tuple=_BORD
     table: `python-docx` `Table`.
     color: Border RGB (`(r,g,b)` 0-1 or `#hex`).
     size_pt: Border thickness in pt (Word stores as eighths-of-pt).
-    sides: Which sides to draw - defaults to all + interior.
+    sides: Which sides to draw, all and the inner ones by default.
   """
   tbl_pr = table._element.find(qn("w:tblPr"))
   if tbl_pr is None:
@@ -357,8 +356,7 @@ def rule_cell(cell, color:tuple|str, size_pt:float, side:str="bottom", val:str="
 def remove_table_borders(table):
   """
   Strip all borders from a table (set every side to `val='none'`).
-  Useful for layout tables - 1xN borderless grids
-  used to position content side-by-side (banner logo + text) without visible structure.
+  For tables that only lay things out side by side, as a logo and the text of a banner.
   """
   tbl_pr = table._element.find(qn("w:tblPr"))
   if tbl_pr is None:
@@ -466,6 +464,7 @@ def set_table_widths(tbl, col_widths_mm:list[float], left_pad_mm:float=0):
   renderers anchor the table by cell content,
   pulling the border left of the margin by that padding,
   so an equal `tblInd` shifts it back onto the margin.
+  A table inside a cell is anchored by its edge, so there `left_pad_mm` stays 0.
   `tblCellMar` stays 0 so only the per-cell margin participates.
   """
   total_dxa = int(round(sum(col_widths_mm) * DXA_PER_MM))
@@ -480,13 +479,12 @@ def set_table_widths(tbl, col_widths_mm:list[float], left_pad_mm:float=0):
       "tblCellMar", "tblLook"):
     for el in tbl_pr.findall(qn(f"w:{tag}")):
       tbl_pr.remove(el)
-  # Build in canonical schema order:
-  # `tblW`, `jc`, `tblInd`, [borders], `tblLayout`, `tblCellMar`, [look] -
-  # borders/look carried over from the preserved refs.
+  # Built in the order of the schema, with the borders and the look as they were:
+  # `tblW`, `jc`, `tblInd`, borders, `tblLayout`, `tblCellMar`, look.
   tbl_w = OxmlElement("w:tblW")
   tbl_w.set(qn("w:w"), str(total_dxa))
   tbl_w.set(qn("w:type"), "dxa")
-  jc = OxmlElement("w:jc") # left - defines the `tblInd` leading edge
+  jc = OxmlElement("w:jc") # the edge `tblInd` counts from
   jc.set(qn("w:val"), "left")
   tbl_ind = OxmlElement("w:tblInd") # match per-cell left padding (see docstring)
   tbl_ind.set(qn("w:w"), str(left_dxa))

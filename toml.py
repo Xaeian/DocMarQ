@@ -21,7 +21,7 @@ CLI:
 """
 
 import ast, sys
-from xaeian import FILE, DIR, PATH, Print, Color as c
+from xaeian import FILE, DIR, PATH, Print, Color as c, fmt_path
 
 p = Print()
 
@@ -335,7 +335,7 @@ def generate(package:str, output:str|None=None, auto_deps:bool=False):
   """
   pkg_dir = PATH.resolve(package)
   if not DIR.exists(pkg_dir):
-    p.err(f"{c.ORANGE}{pkg_dir}{c.END} is not a directory")
+    p.err(f"Package {fmt_path(pkg_dir)} is not a directory")
     sys.exit(1)
   pkg_name = PATH.basename(pkg_dir)
   meta = get_meta(pkg_dir)
@@ -357,11 +357,11 @@ def generate(package:str, output:str|None=None, auto_deps:bool=False):
   root = PATH.dirname(pkg_dir)
   license_file = find_license(root)
   if not license_file:
-    p.wrn(f"No licence file in {c.ORANGE}{root}{c.END}, so the artifacts will ship none")
+    p.wrn(f"No licence file in {fmt_path(root)}, so the artifacts will ship none")
   toml = generate_toml(pkg_name, meta, extras, package_data, license_file)
   out = output or PATH.join(root, "pyproject.toml")
   FILE.save(out, toml)
-  p.ok(f"Generated {c.GREY}{PATH.dirname(out)}/{c.END}{c.ORANGE}{PATH.basename(out)}{c.END}")
+  p.ok(f"Generated {fmt_path(out)}")
 
 #---------------------------------------------------------------------------------------------- CLI
 
@@ -375,7 +375,7 @@ examples:
 if __name__ == "__main__":
   from xaeian.cli.args import make_parser, add_help
   parser = make_parser(
-    f"Generate {c.ORANGE}pyproject.toml{c.END} from package source", EXAMPLES,
+    f"Generate {fmt_path('pyproject.toml')} from package source", EXAMPLES,
   )
   parser.add_argument("package", metavar="PACKAGE", help="Package directory to scan")
   parser.add_argument("-o", "--output", default=None, metavar="PATH",
