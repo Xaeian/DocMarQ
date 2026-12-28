@@ -43,6 +43,7 @@ Functions of `docmarq.md` go with them:
 
 The renderer sets up its document as the style asks: Word's heading styles, body typography, hyphenation.
 `emoji_font` sets emoji in a face that has them, as pdfmarq draws them, and `None` leaves them as written.
+`emoji_dots` turns 🔴 🟡 🟢 into `●` of text in their color, for programs that draw emoji in black alone.
 `columns=2` in the style sets text in two columns, which Word balances: text before the first `##` spans the page, and `<!-- group wide -->` sets its blocks across it between runs of columns.
 With `floats`, tables whose words no column holds go across the page there too, alone or with their group; Word keeps no blocks waiting for the top of a column, so the rest stands where written.
 
@@ -148,6 +149,7 @@ Same field names with deliberately different values, so do not "fix" these:
 | `keep_together` | `None`: whole in one column, flowing in columns | `False` | pdfmarq measures each block; Word breaks pages itself |
 | `math_fontset` | `stixsans` | `stix` | fallback formulas blend with Word's serif Cambria Math |
 | `emoji_font` | inert | read | pdfmarq draws emoji as pictures, and this field lets docmarq styles carry over |
+| `emoji_dots` | _absent_ | `False` | pdfmarq draws emoji in color, so it has no dead field for it |
 | `syntax_theme` | Pygments style name | _absent_ | docmarq has no syntax highlighting, so it has no dead field for it |
 | `head_gap_top` / `head_gap_bot` | `3` / `1.5` mm | `None` | each Word heading level keeps its own gaps |
 | `hr_thick` | `0.3` pt | `0.5` pt | Word keeps line widths in eighths of a point |

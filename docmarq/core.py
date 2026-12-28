@@ -26,7 +26,7 @@ from .inline import RichSegment, _apply_run_format, set_char_space
 from .svg import svg_to_png_buffer, is_svg
 from .fields import complex_field, mark_field, page_fields
 from .images import add_picture, pin_offsets
-from .emoji import font_emoji, EMOJI_FONT
+from .emoji import dot_emoji, font_emoji, EMOJI_FONT
 from .fonts import embed_fonts
 from .metrics import text_width_mm
 from . import dropcap, notes
@@ -126,6 +126,7 @@ class DOCX:
     self._cols = (1, 0.0) # columns of the current section: count, gap (mm)
     self._hyphenate = False # set by `hyphenation()`: headings, cells and code keep words whole
     self._emoji_font = None # set by `emoji()`: the face emoji take when the document is saved
+    self._emoji_dots = False # set by `emoji()`: colored discs saved as dots of text
     # `False` keeps the template's own styles: the markdown engine leaves its headings alone
     self.neutral_style = neutral_style
     if neutral_style:
@@ -506,13 +507,16 @@ class DOCX:
     self._hyphenate = True
     return self
 
-  def emoji(self, font:str|None=EMOJI_FONT) -> "DOCX":
+  def emoji(self, font:str|None=EMOJI_FONT, dots:bool=False) -> "DOCX":
     """
     Set emoji in `font` when the document is saved, each stretch of them a run of its own,
     since a text face holds none and Word would print a box.
     `None` leaves them as written.
+    `dots` turns colored discs, as 🟢, into `●` of text in their color,
+    for programs that draw emoji in black alone.
     """
     self._emoji_font = font
+    self._emoji_dots = dots
     return self
 
   def keep_words(self, p):
@@ -1649,10 +1653,11 @@ class DOCX:
     # A document ends with a paragraph: Word adds a full-size one after a final table itself
     if _last_block(self._doc).tag == qn("w:tbl"): self.hairline()
     self._metadata.apply(self._doc)
-    if self._emoji_font:
-      for part in self._doc.part.package.iter_parts(): # body, headers, footers and footnotes
-        element = getattr(part, "element", None)
-        if element is not None: font_emoji(element, self._emoji_font)
+    for part in self._doc.part.package.iter_parts(): # body, headers, footers and footnotes
+      element = getattr(part, "element", None)
+      if element is None: continue
+      if self._emoji_dots: dot_emoji(element)
+      if self._emoji_font: font_emoji(element, self._emoji_font)
     embedded = embed_fonts(self._doc, self._font_dir) if self._font_dir else []
     settings = self._doc.settings.element
     if embedded and settings.find(qn("w:embedTrueTypeFonts")) is None:

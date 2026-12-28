@@ -269,12 +269,14 @@ Paragraphs opening with a link, a formula or no letter at all stay as they are.
 
 ```py
 doc.emoji() # emoji set in Segoe UI Emoji when the document is saved, or in a face named here
+doc.emoji(dots=True) # 🔴 🟡 🟢 turned into `●` of text in their color as well
 ```
 
 Text faces hold no emoji, so Word prints boxes in their place.
 `doc.emoji()` gives each stretch of them its own run in an emoji face.
 A lone tick or star stays in the text face, which Word fills in from a symbol one.
-Markdown engine turns it on with `emoji_font` of its style, as pdfmarq draws emoji.
+Some programs, as OnlyOffice, draw an emoji face in black alone, and dots of text keep their color there.
+Markdown engine turns it on with `emoji_font` of its style, as pdfmarq draws emoji, and dots with `emoji_dots`.
 
 ## Signing lines and page number
 

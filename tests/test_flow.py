@@ -253,6 +253,12 @@ def emoji_font_none_leaves_emoji_as_written(render):
   root = render("Status 🟢 done\n", emoji_font=None)
   assert not root.xpath("//w:rFonts[@w:ascii='Segoe UI Emoji']", namespaces=NS)
 
+def emoji_dots_are_off_unless_asked(render):
+  dots = "//w:t[.='●']"
+  assert not render("Status 🟢 done\n").xpath(dots, namespaces=NS)
+  assert render("Status 🟢 done\n", emoji_dots=True).xpath(dots, namespaces=NS)
+  assert render("Status 🟢 done\n", emoji_dots=True, emoji_font=None).xpath(dots, namespaces=NS)
+
 def a_group_with_options_is_one_block(tmp_path):
   renderer = MarkdownRenderer(DOCX(str(tmp_path / "g.docx")))
   tokens = renderer.parse("<!-- group wide -->\n\nOne.\n\nTwo.\n\n<!-- /group -->\n\nThree.\n")

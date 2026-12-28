@@ -175,8 +175,8 @@ class MarkdownRenderer:
     self._anchors = "" # prefix of this document's bookmark names, set by `index()`
     if self.style.hyphenate:
       doc.hyphenation(self.style.hyphenate)
-    if self.style.emoji_font:
-      doc.emoji(self.style.emoji_font)
+    if self.style.emoji_font or self.style.emoji_dots:
+      doc.emoji(self.style.emoji_font, self.style.emoji_dots)
     if doc.neutral_style:
       self._head_styles()
     self._typeset()

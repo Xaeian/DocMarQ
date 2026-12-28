@@ -1,6 +1,6 @@
 # tests/test_emoji.py
 
-"""Emoji set in a face that has them, so Word draws no box in their place."""
+"""Emoji set in a face that has them, so Word draws no box, and colored discs as dots of text."""
 
 from docmarq import DOCX
 from docmarq.emoji import EMOJI_FONT
@@ -34,3 +34,15 @@ def a_selector_or_a_joiner_alone_stays_in_the_text(tmp_path):
   body = docx_xml(doc.save().path)
   face = "//w:r[w:rPr/w:rFonts/@w:ascii='Segoe UI Emoji']/w:t/text()"
   assert body.xpath(face, namespaces=NS) == ["©\ufe0f"]
+
+def dots_replace_colored_discs_alone(tmp_path):
+  doc = DOCX(str(tmp_path / "d.docx")).emoji(dots=True)
+  doc.header("🟡 draft")
+  doc.table([["🔴 low", "🚀 fast"]])
+  doc.link("🟢🟢 high", "https://example.com")
+  doc.save()
+  color = "//w:r[w:t='●']/w:rPr/w:color/@w:val"
+  assert docx_xml(doc.path).xpath(color, namespaces=NS) == ["D22F27", "5C9E31", "5C9E31"]
+  assert docx_xml(doc.path, "word/header1.xml").xpath(color, namespaces=NS) == ["F1B31C"]
+  face = "//w:r[w:rPr/w:rFonts/@w:ascii='Segoe UI Emoji']/w:t/text()"
+  assert docx_xml(doc.path).xpath(face, namespaces=NS) == ["🚀"]

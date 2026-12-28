@@ -35,6 +35,7 @@ class MarkdownStyle:
   font_table: str|None = None # face of table cells, the body's when `None`
   # Emoji go in a face of their own, since a text face holds none, `None` leaving them as written.
   emoji_font: str|None = EMOJI_FONT
+  emoji_dots: bool = False # colored discs, as 🟢, as `●` of text in their color
 
   # Body size in pt.
   body_size: float = 11

@@ -1,5 +1,9 @@
 # Changes `docmarq`
 
+## `0.5.3` Emoji dots
+
+- `emoji_dots` turns 🔴 🟡 🟢 into dots of text, colored in every program
+
 ## `0.5.2` HTML, cover
 
 - `<br>`, `<b>`, `<i>` and `<code>` drawn as in pdfmarq
