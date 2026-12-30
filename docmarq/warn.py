@@ -1,9 +1,29 @@
 # docmarq/warn.py
 
-"""Where a warning points: at the user's line, past every frame of the library."""
-import sys
+"""Warnings of the library, pointing at the user's line however deep the library called."""
+import sys, warnings
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 _LIBRARY = ("docmarq", "contextlib") # modules whose frames a warning looks past
+_measuring = ContextVar("measuring", default=False)
+
+def warn_user(message:str, category:type[Warning]=RuntimeWarning) -> None:
+  """Warn `message`, unless a layout is only being measured, see `measuring`."""
+  if not _measuring.get(): warnings.warn(message, category, stacklevel=caller_level())
+
+@contextmanager
+def measuring():
+  """
+  Quiet inside the `with` block: the page warns itself of what is measured there.
+  In this thread alone: `warnings.catch_warnings` silences every thread,
+  and for good when two of them leave it out of order.
+  """
+  token = _measuring.set(True)
+  try:
+    yield
+  finally:
+    _measuring.reset(token)
 
 def caller_level() -> int:
   """

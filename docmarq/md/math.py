@@ -1037,8 +1037,9 @@ def _normalize_for_mathtext(latex:str) -> str:
   Strip a few common constructs matplotlib mathtext can't parse
   so the image fallback succeeds instead of degrading to text.
   Conservative: only removes wrappers, never changes the math meaning.
+  A `$$` block spans lines, and mathtext draws an expression holding a newline as its source.
   """
-  s = latex
+  s = " ".join(latex.split())
   s = _BIG_DELIM_RE.sub("", s)  # `\big(` → `(`, as mathtext sizes via `\left\right`
   s = _CANCEL_RE.sub("", s)     # `\cancel{x}` → `{x}`
   s = _TAG_RE.sub("", s)        # drop `\tag{1}`

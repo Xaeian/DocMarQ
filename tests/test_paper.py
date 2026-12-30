@@ -13,8 +13,8 @@ from docmarq.md import MarkdownStyle, LANG_PRESETS as ENGINE_PRESETS, metadata_f
 from docmarq.md import split_frontmatter
 from conftest import MARGIN, NS, docx_xml, docx_text, field_codes
 
-# Style fields md2paper sets by name from request options (its `_STYLE` and `docx_style`).
-MD2PAPER_FIELDS = {
+# Style fields set by name in the code of others, which a renamed one breaks
+FIELDS = {
   "body_size", "line_height", "image_max_h", "image_min_dpi", "banner", "banner_compact",
   "sign", "mermaid_theme", "link_root", "link_base", "font_body", "font_head", "font_mono",
   "page_number_label",
@@ -22,11 +22,11 @@ MD2PAPER_FIELDS = {
 
 BANNER = "---\ntitle: Report\nid: R-1\nauthor: Ann\n---\n\n# Report\n\nBody text.\n"
 
-#-------------------------------------------------------------------------------- md2paper contract
+#--------------------------------------------------------------------------------------- Public API
 
-def style_carries_every_md2paper_field():
+def style_keeps_the_names_of_its_fields():
   fields = {f.name for f in dataclasses.fields(PaperStyle)}
-  assert MD2PAPER_FIELDS <= fields, MD2PAPER_FIELDS - fields
+  assert FIELDS <= fields, FIELDS - fields
 
 def md_to_docx_signature_is_stable():
   params = inspect.signature(md_to_docx).parameters

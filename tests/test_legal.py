@@ -51,7 +51,7 @@ def para_of():
     return root.xpath(f"//w:p[.//w:t[contains(., '{text}')]]", namespaces=NS)[0]
   return of
 
-#-------------------------------------------------------------------------------- md2paper contract
+#--------------------------------------------------------------------------------------- Public API
 
 def md_to_docx_matches_the_paper_signature():
   def params(f) -> list[tuple]:
@@ -211,7 +211,7 @@ def logo_word_cannot_take_goes_in_as_png(tmp_path, name, mode):
 def unreadable_logo_warns_and_is_left_out(tmp_path):
   (tmp_path / "logo.png").write_bytes(b"not a picture")
   path = str(tmp_path / "l.docx")
-  with pytest.warns(RuntimeWarning, match="could not be read") as caught:
+  with pytest.warns(RuntimeWarning, match="not an image that opens") as caught:
     md_to_docx("---\ntitle: T\nlogo: logo.png\n---\n\nBody.\n", path,
       style=lang_style("pl"), base_dir=str(tmp_path))
   assert {Path(w.filename).name for w in caught} == {Path(__file__).name}

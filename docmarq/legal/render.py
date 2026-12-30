@@ -82,7 +82,7 @@ def _into(
   fm, _ = split_frontmatter(md_text)
   renderer = MarkdownRenderer(doc, style, base_dir=base_dir, font_dir=font_dir)
   _footer(doc, style)
-  floats = draw_header(doc, style, fm, renderer.frontmatter_file(fm, "logo"))
+  floats = draw_header(doc, style, fm, renderer.frontmatter_picture(fm, "logo"))
   tokens = renderer.parse(md_text)
   renderer.index(tokens)
   first = first_section(tokens) # the clauses begin at the first `##`
@@ -278,7 +278,7 @@ def _version(
   renderer = MarkdownRenderer(doc, style, base_dir=base_dir, font_dir=font_dir)
   tokens = renderer.parse(md_text)
   renderer.index(tokens, prefix=f"v{i + 1}-" if i else "")
-  return _Version(fm, renderer.frontmatter_file(fm, "logo"), renderer, tokens)
+  return _Version(fm, renderer.frontmatter_picture(fm, "logo"), renderer, tokens)
 
 class _Grid:
   """

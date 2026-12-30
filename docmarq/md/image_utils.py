@@ -6,11 +6,14 @@ and the rules for an image in a line of text or in a table cell.
 The `add_picture` call lives on the renderer,
 where it needs access to the document and the paragraph layout state.
 """
-import os, warnings
+import os
 from dataclasses import dataclass
+from functools import lru_cache
 from svglib.svglib import svg2rlg
 from PIL import Image as PILImage
 from ..constants import MM_TO_PT
+from ..images import seen_size
+from ..warn import warn_user
 
 #------------------------------------------------------------------------------------------ Scaling
 
@@ -84,10 +87,7 @@ def parse_image_dsl(title:str|None) -> ImageDSL:
   out.is_dsl = True
   for tok in tokens:
     if "=" not in tok:
-      warnings.warn(
-        f"image title token {tok!r} is not `key=value`, ignored",
-        RuntimeWarning, stacklevel=2,
-      )
+      warn_user(f"image title token {tok!r} is not `key=value`, ignored")
       continue
     key, _, val = tok.partition("=")
     key = key.strip().lower()
@@ -97,30 +97,18 @@ def parse_image_dsl(title:str|None) -> ImageDSL:
       if v in _DSL_ALIGN_VALUES:
         out.align = v
       else:
-        warnings.warn(
-          f"image title align={val!r} must be L/C/R, ignored",
-          RuntimeWarning, stacklevel=2,
-        )
+        warn_user(f"image title align={val!r} must be L/C/R, ignored")
       continue
     if key not in _DSL_NUMERIC_KEYS:
-      warnings.warn(
-        f"unknown image title key {key!r}, ignored",
-        RuntimeWarning, stacklevel=2,
-      )
+      warn_user(f"unknown image title key {key!r}, ignored")
       continue
     try:
       fv = float(val)
     except ValueError:
-      warnings.warn(
-        f"image title {key}={val!r} not a number, ignored",
-        RuntimeWarning, stacklevel=2,
-      )
+      warn_user(f"image title {key}={val!r} not a number, ignored")
       continue
     if fv <= 0:
-      warnings.warn(
-        f"image title {key}={fv} must be > 0, ignored",
-        RuntimeWarning, stacklevel=2,
-      )
+      warn_user(f"image title {key}={fv} must be > 0, ignored")
       continue
     if key == "w": out.exact_w_mm = fv
     elif key == "h": out.exact_h_mm = fv
@@ -212,15 +200,12 @@ def load_image_info(
   parsed as space-separated `key=value` pairs (`w h max_w max_h scale align`).
   """
   if not src or not os.path.exists(src): return None
-  is_svg = src.lower().endswith(".svg")
-  if is_svg:
-    dims = _load_svg_dims(src)
-  else:
-    dims = _load_raster_dims(src, default_dpi)
+  file = os.stat(src)
+  dims = _load_dims(src, default_dpi, (file.st_mtime_ns, file.st_size))
   if dims is None: return None
   nat_w_mm, nat_h_mm, dimensionless, dpi = dims
   info = ImageInfo(
-    src=src, is_svg=is_svg,
+    src=src, is_svg=src.lower().endswith(".svg"),
     nat_w_mm=nat_w_mm, nat_h_mm=nat_h_mm,
     dimensionless=dimensionless, dpi=dpi, alt=alt,
   )
@@ -229,6 +214,19 @@ def load_image_info(
     title = (attrs.get("title") if isinstance(attrs, dict)
       else dict(attrs).get("title"))
   return apply_dsl(info, parse_image_dsl(title))
+
+def warn_lost_image(src:str, path:str|None) -> None:
+  """Say that the image `src`, looked for at `path`, is not in the document."""
+  why = "not an image that opens"
+  if src.startswith(("http://", "https://", "data:")): why = "only local files are read"
+  elif not os.path.isfile(path or ""): why = f"no file {path or src}"
+  warn_user(f"image `{src[:60]}` left out: {why}")
+
+@lru_cache(maxsize=1024) # a layout asks for a picture many times over
+def _load_dims(src:str, default_dpi:int, _changed:tuple) -> tuple|None:
+  """Size of the picture at `src`, read anew only once its file has changed."""
+  if src.lower().endswith(".svg"): return _load_svg_dims(src)
+  return _load_raster_dims(src, default_dpi)
 
 def _load_svg_dims(src:str) -> tuple[float, float, bool, None]|None:
   """
@@ -240,20 +238,24 @@ def _load_svg_dims(src:str) -> tuple[float, float, bool, None]|None:
     d = svg2rlg(src)
     if d is None: return None
     w, h = float(d.width or 0), float(d.height or 0)
-    if w <= 0 or h <= 0: return 1.0, 1.0, True, None # dimensionless, the context gives the aspect
+    if w <= 0 or h <= 0: # dimensionless, the context gives the aspect
+      return (1.0, 1.0, True, None) if d.getBounds() else None # nothing in it, as in a broken one
     return w / MM_TO_PT, h / MM_TO_PT, False, None
   except Exception: return None
 
 def _load_raster_dims(src:str, default_dpi:int) -> tuple[float, float, bool, float]|None:
   """
-  Returns `(w_mm, h_mm, False, dpi)`.
+  Returns `(w_mm, h_mm, False, dpi)`, or `None` for a picture that does not read to its end:
+  a file cut short opens well and fails only where it is drawn.
   DPI is read from PIL `info["dpi"]` _(present in PNG/JPEG metadata as pHYs/JFIF resolution)_,
   fallback to `default_dpi`.
   """
   try:
     with PILImage.open(src) as im:
-      px_w, px_h = im.size
+      px_w, px_h = seen_size(im)
       meta = im.info.get("dpi")
+      im.draft(None, (1, 1)) # a JPEG read at an eighth tells as much, several times faster
+      im.load()
     real_dpi = meta[0] if isinstance(meta, tuple) and meta[0] else default_dpi
     return px_w * 25.4 / real_dpi, px_h * 25.4 / real_dpi, False, real_dpi
   except Exception: return None

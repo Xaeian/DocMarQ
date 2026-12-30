@@ -1,8 +1,14 @@
 # Changes `docmarq`
 
-## `0.5.3` Emoji dots
+## `0.5.3` Cells, pictures
 
+- Formatting, links, formulas and pictures in table cells
+- A diagram, formula or picture left out warns with the reason
+- `MARQ_CACHE_DIR` names the folder drawn diagrams stay in
 - `emoji_dots` turns 🔴 🟡 🟢 into dots of text, colored in every program
+- Large tables set several times faster
+- Fix: phone photos stand upright
+- Fix: a diagram `mmdc` refuses is no longer sent to mermaid.ink
 
 ## `0.5.2` HTML, cover
 

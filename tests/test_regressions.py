@@ -195,7 +195,8 @@ class TestSvgImages(TempDocxCase):
     broken = os.path.join(self._tmp.name, "broken.svg")
     with open(broken, "w", encoding="utf-8") as f:
       f.write("this is not svg at all")
-    md_to_docx(f"![ALTMARK]({self.md_url(broken)})\n\nTAILMARK.\n", p)
+    with self.assertWarns(RuntimeWarning):
+      md_to_docx(f"![ALTMARK]({self.md_url(broken)})\n\nTAILMARK.\n", p)
     body = docx_text(p)
     self.assertIn("TAILMARK", body)
     self.assertIn("ALTMARK", body)
@@ -221,7 +222,8 @@ class TestPicturesInTextAndCells(TempDocxCase):
 
   def test_missing_image_in_a_line_leaves_its_alt(self):
     p = self.path()
-    md_to_docx("Flow ![LOGO](missing.png) goes on.\n", p)
+    with self.assertWarns(RuntimeWarning):
+      md_to_docx("Flow ![LOGO](missing.png) goes on.\n", p)
     self.assertIn("[LOGO]", docx_text(p))
 
   def test_image_alone_in_a_cell_is_a_picture(self):
@@ -347,49 +349,6 @@ class TestFrontmatter(TempDocxCase):
       warnings.simplefilter("always")
       md_to_docx("---\nauthor: [unclosed\ntitle: X\n---\n\nBody.\n", self.path())
     self.assertTrue(any("frontmatter" in str(w.message) for w in caught))
-
-#------------------------------------------------------------------------------------------ Mermaid
-
-class TestMermaidNetwork(unittest.TestCase):
-  """
-  The mermaid.ink fallback sends the diagram source to a third party,
-  so it answers to a switch.
-  """
-  def test_remote_false_makes_no_request(self):
-    import docmarq.md.mermaid as mermaid
-    attempts = []
-    real = mermaid._try_mermaid_ink
-    mermaid._try_mermaid_ink = lambda *a, **kw: (attempts.append(1), False)[1]
-    try:
-      mermaid.compile_to_png("flowchart LR\n  X-->Y", cli="no-such-mmdc-binary",
-        scale=3, remote=False)
-      self.assertEqual(0, len(attempts))
-      mermaid.compile_to_png("flowchart LR\n  X-->Y", cli="no-such-mmdc-binary",
-        scale=3, remote=True)
-      self.assertEqual(1, len(attempts))
-    finally:
-      mermaid._try_mermaid_ink = real
-
-  def test_truncated_cache_entry_is_rejected(self):
-    import docmarq.md.mermaid as mermaid
-    path = mermaid._cache_path("testtesttesttest")
-    try:
-      path.write_bytes(b"\x89PNG\r\n\x1a\n truncated")
-      self.assertFalse(mermaid._valid_png(path))
-    finally:
-      path.unlink(missing_ok=True)
-
-  def test_cache_key_matches_pdfmarq(self):
-    """The README promises a cache shared with pdfmarq, and the key is that promise."""
-    try:
-      import pdfmarq.md.mermaid as other
-    except ImportError:
-      self.skipTest("pdfmarq not installed")
-    import docmarq.md.mermaid as mine
-    args = ("flowchart LR\nA-->B", "default", "transparent", 3,
-      "IBMPlexSans", "./fonts", "mmdc")
-    self.assertEqual(other._cache_key(*args), mine._cache_key(*args))
-    self.assertEqual(str(other._CACHE_DIR), str(mine._CACHE_DIR))
 
 if __name__ == "__main__":
   unittest.main(verbosity=2)

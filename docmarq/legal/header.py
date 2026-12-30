@@ -16,21 +16,20 @@ it floats at the margin, and the preamble after the title runs beside it.
 Values are plain text. A YAML block (`|`) or a list gives one line per entry,
 or entries joined by commas for `place` and `ref`, which keep to one line.
 """
-import io, warnings
+import io, os
 from docx.shared import Mm, Pt
 from docx.enum.text import WD_LINE_SPACING
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from PIL import Image
 from ..core import DOCX
 from ..constants import EMU_PER_MM
 from ..metrics import text_width_mm
 from ..svg import svg_to_png_buffer, is_svg
-from ..images import add_picture
+from ..images import add_picture, open_upright
 from ..tables import remove_table_borders, set_cell_margins, set_table_widths
 from ..utils import format_date, mm_to_pt, align_to_docx
-from ..warn import caller_level
 from ..md import bind_letters
+from ..md.image_utils import warn_lost_image
 from .style import LegalStyle
 
 _ROW_GAP_MM = 6 # below every header row
@@ -211,13 +210,12 @@ def _picture(style:LegalStyle, path:str) -> tuple|None:
   try:
     src = svg_to_png_buffer(path) if is_svg(path) else path
     if src is None: raise OSError("no SVG backend")
-    with Image.open(src) as im:
+    with open_upright(src) as im:
       aspect = im.width / im.height
       png = io.BytesIO()
       im.convert("RGBA" if "A" in im.getbands() or im.mode == "P" else "RGB").save(png, "PNG")
-  except OSError as e:
-    warnings.warn(f"frontmatter logo {path!r} could not be read, written without it: {e}",
-      RuntimeWarning, stacklevel=caller_level())
+  except OSError:
+    warn_lost_image(os.path.basename(path), path)
     return None
   src = png
   src.seek(0)

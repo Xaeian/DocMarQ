@@ -306,7 +306,7 @@ def columns_of_a_style_must_be_a_whole_number(doc):
     MarkdownRenderer(doc, MarkdownStyle(columns=0))
 
 TABLE = ("| Name | Kind | Owner | Repository | Status |\n|---|---|---|---|---|\n"
-  "| Markdown | engine | someone | md2paper | maintained |\n")
+  "| Markdown | engine | someone | example | maintained |\n")
 
 def a_table_a_column_cannot_hold_warns(doc):
   with pytest.warns(RuntimeWarning, match="words break inside its cells"):

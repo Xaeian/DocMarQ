@@ -7,10 +7,9 @@ The masthead is document content: issuer, title, status badge, version, id, auth
 beside the logo when frontmatter names one.
 The compact header carries the id, or the title, on the pages after it.
 """
-import warnings
+import os
 from docx.shared import Mm, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
-from docx.image.exceptions import UnrecognizedImageError
 from ..core import DOCX
 from ..inline import apply_run_shading
 from ..tables import (remove_table_borders, set_cell_margins, set_cell_vertical_align,
@@ -18,6 +17,7 @@ from ..tables import (remove_table_borders, set_cell_margins, set_cell_vertical_
 from ..images import add_picture, preprocess_to_buffer, pin_offsets
 from ..utils import color_hex, rgb255, tight_line_height_pt, format_date, eighths
 from ..md import byline, bind_letters
+from ..md.image_utils import warn_lost_image
 from .style import PaperStyle, UNKNOWN_STATUS
 
 _SEP = "  •  " # a bullet between the parts of a line, more visible than a middle dot
@@ -78,15 +78,12 @@ class Banner:
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
     run = p.add_run()
-    buf = preprocess_to_buffer(self.logo)
-    try:
-      add_picture(run, buf if buf is not None else self.logo, width=Mm(max_w))
-      pin_offsets(run)
-    except (OSError, ValueError, UnrecognizedImageError) as e:
-      warnings.warn(
-        f"frontmatter logo {self.logo!r} could not be embedded, banner renders without it: {e}",
-        RuntimeWarning, stacklevel=2,
-      )
+    picture = preprocess_to_buffer(self.logo)
+    if picture is None:
+      warn_lost_image(os.path.basename(self.logo), self.logo)
+      return
+    add_picture(run, picture, width=Mm(max_w))
+    pin_offsets(run)
 
   def _text_cell(self, cell):
     """Masthead text in `cell`, written into its paragraphs directly, at Word's default leading."""

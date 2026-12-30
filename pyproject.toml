@@ -12,7 +12,7 @@ license-files = ["license"]
 requires-python = ">=3.10"
 authors = [{name = "Xaeian"}]
 keywords = ["docx", "word", "ooxml", "document", "generation"]
-dependencies = ["python-docx", "svglib", "rlPyCairo", "Pillow"]
+dependencies = ["python-docx", "svglib", "rlPyCairo", "Pillow>=9.4"]
 
 [project.optional-dependencies]
 math = ["matplotlib"]

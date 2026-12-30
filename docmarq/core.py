@@ -25,7 +25,7 @@ from .structure import Metadata, new_properties
 from .inline import RichSegment, _apply_run_format, set_char_space
 from .svg import svg_to_png_buffer, is_svg
 from .fields import complex_field, mark_field, page_fields
-from .images import add_picture, pin_offsets
+from .images import add_picture, pin_offsets, upright
 from .emoji import dot_emoji, font_emoji, EMOJI_FONT
 from .fonts import embed_fonts
 from .metrics import text_width_mm
@@ -34,7 +34,7 @@ from .tables import (
   apply_table_rules, check_table_rules, rule_cell, apply_cell_shading, set_cell_align,
   repeat_header_row, apply_table_borders, remove_table_borders, keep_rows,
   set_cell_margins, set_cell_vertical_align, content_widths, set_table_widths,
-  TablePicture, CELL_LINE_SPACING, words_width,
+  TablePicture, TableText, TableCell, CELL_LINE_SPACING, words_width,
 )
 
 # Language tags Word names a language by, for the codes of the presets.
@@ -117,6 +117,7 @@ class DOCX:
     self._metadata = Metadata()
     self._current_para = None # open paragraph, where runs append
     self._num_ids: dict[int, int|None] = {} # list level → numbering instance
+    self._style_ids: dict[str, str|None] = {} # paragraph style → its id, see `_style_id`
     self._para_default_color = None # per-paragraph color override, reset on flush
     self._last_space_after = 0 # pt, `space_after` of the block before, for collapsing
     self._extra_block_after = 0 # pt the next block takes once, see `track_block_spacing`
@@ -616,14 +617,27 @@ class DOCX:
     """
     New paragraph at the end of the write target, in its spare empty one when it has one.
     It is bare: no gaps, and `text()` still writes to the open paragraph.
+    In a footnote one of a `style`, as a list item or a heading, refuses, as a table does.
     """
     at = self._at
-    if at.spare is None: return at.box.add_paragraph(text, style=style)
-    p, at.spare = at.spare, None
-    if p._p.pPr is not None: p._p.remove(p._p.pPr) # a spare formatted as a hairline
-    if text: p.add_run(text)
-    if style is not None: p.style = style
+    if style is not None and isinstance(at.box, notes.Note):
+      raise ValueError(f"a footnote holds plain paragraphs, not {style}")
+    if at.spare is None: p = at.box.add_paragraph(text)
+    else:
+      p, at.spare = at.spare, None
+      if p._p.pPr is not None: p._p.remove(p._p.pPr) # a spare formatted as a hairline
+      if text: p.add_run(text)
+    if style is not None: p._p.style = self._style_id(style)
     return p
+
+  def _style_id(self, name:str) -> str|None:
+    """
+    Id of the paragraph style `name`, `None` for the default one.
+    Asked of python-docx once a name: it goes through every style of the document each time.
+    """
+    if name not in self._style_ids:
+      self._style_ids[name] = self._doc.part.get_style_id(name, WD_STYLE_TYPE.PARAGRAPH)
+    return self._style_ids[name]
 
   def new_table(self, rows:int, cols:int):
     """
@@ -803,7 +817,7 @@ class DOCX:
     if self._current_para is None: self.para()
     p = self._current_para
     pf = p.paragraph_format
-    if style is not None: p.style = self._doc.styles[style]
+    if style is not None: p._p.style = self._style_id(style)
     if indent is not None: pf.left_indent = Mm(to_mm(indent, self.unit))
     if right is not None: pf.right_indent = Mm(to_mm(right, self.unit))
     if first is not None: pf.first_line_indent = Mm(to_mm(first, self.unit))
@@ -901,6 +915,7 @@ class DOCX:
     Runs appended to such a paragraph inherit family, size and color from the style;
     writing body values onto them would show a heading in body type.
     """
+    if p._p.style is None: return False # plain text, whose style python-docx finds slowly
     try:
       name = p.style.name or ""
     except Exception: return False
@@ -1277,8 +1292,8 @@ class DOCX:
 
   def table(
     self,
-    body:list[list[str|TablePicture]],
-    header:list[str|TablePicture]|None = None,
+    body:list[list[TableCell]],
+    header:list[TableCell]|None = None,
     aligns:list[str]|None = None,
     widths:list[float]|None = None, # mm per column
     style:TableStyle|None = None,
@@ -1288,7 +1303,8 @@ class DOCX:
     Add a table.
 
     Args:
-      body: List of rows, each a list of cell strings, or of a `TablePicture` for a picture.
+      body: List of rows, each a list of cell strings,
+        or of a `TablePicture` for a picture and a `TableText` for text of more than one look.
       header: Optional header row.
       aligns: Per-column alignment: `L`, `R`, `C` or `J`.
       widths: Per-column widths in mm.
@@ -1342,13 +1358,9 @@ class DOCX:
       return (col_w_mm[j] if col_w_mm else self.content_width / ncols) - 2 * style.cell_pad_h
     if header:
       head_row = tbl.rows[0]
-      for j, txt in enumerate(header):
-        cell = head_row.cells[j]
-        run = self._cell_run(cell, txt, eff_size_pt, room(j), style.font_family)
-        if style.header_bold:
-          run.bold = True
-        if style.header_color is not None:
-          run.font.color.rgb = RGBColor(*rgb255(style.header_color))
+      for j, (cell, txt) in enumerate(zip(head_row.cells, header)):
+        self._fill_cell(cell, txt, eff_size_pt, room(j), style.font_family,
+          style.header_bold, style.header_color)
         if style.header_bg is not None: apply_cell_shading(cell, style.header_bg)
         if style.rules == "head" and body: rule_cell(cell, style.border_color, style.border_size)
         set_cell_margins(cell, top=style.cell_pad_top, right=style.cell_pad_h,
@@ -1359,14 +1371,10 @@ class DOCX:
       if style.header_repeat:
         repeat_header_row(head_row)
     # Body rows
-    body_start = 1 if header else 0
-    for i, row in enumerate(body or []):
-      tr = tbl.rows[body_start + i]
+    for i, (tr, row) in enumerate(zip(tbl.rows[1 if header else 0:], body or [])):
       bg = style.row_bg_odd if i % 2 else style.row_bg_even
-      for j, txt in enumerate(row):
-        if j >= len(tr.cells): break
-        cell = tr.cells[j]
-        self._cell_run(cell, txt, eff_size_pt, room(j), style.font_family)
+      for j, (cell, txt) in enumerate(zip(tr.cells, row)):
+        self._fill_cell(cell, txt, eff_size_pt, room(j), style.font_family)
         if bg is not None:
           apply_cell_shading(cell, bg)
         set_cell_margins(cell, top=style.cell_pad_top, right=style.cell_pad_h,
@@ -1379,11 +1387,26 @@ class DOCX:
     self.track_block_spacing(0, extra_for_next=6)
     return self
 
-  def _cell_run(self, cell, value, size_pt:float, room:float, family:str|None=None):
+  def _fill_cell(
+    self, cell, value:TableCell, size_pt:float, room:float,
+    family:str|None = None,
+    bold:bool = False,
+    color:tuple|str|None = None,
+  ):
     """
-    The run holding `value` in `cell`, emptied of its placeholder first:
-    text at `size_pt`, in `family` where given, or a `TablePicture` scaled down to fit `room` mm.
+    `value` set in the new `cell`: text at `size_pt`, `bold`, in `family` and `color` where given,
+    or a `TablePicture` scaled down to fit `room` mm.
     """
+    if isinstance(value, TableText):
+      outer, self._style = self._style, self._style.copy(font_family=family, font_size=size_pt,
+        bold=bold, color=color)
+      try:
+        with self.into(cell, room / to_mm(1, self.unit)):
+          self.para()
+          value.write()
+      finally:
+        self._style = outer
+      return
     cell.text = ""
     run = cell.paragraphs[0].add_run()
     if isinstance(value, TablePicture):
@@ -1395,7 +1418,8 @@ class DOCX:
       run.text = str(value)
       run.font.size = Pt(size_pt)
       if family: run.font.name = family
-    return run
+    if bold: run.bold = True
+    if color is not None: run.font.color.rgb = RGBColor(*rgb255(color))
 
   def _tighten_cell_paras(self, cell):
     """
@@ -1422,7 +1446,8 @@ class DOCX:
     Width/height in current unit (mm by default).
     Provide only `width` for proportional scaling.
 
-    An SVG is rasterized first, as `python-docx` reads raster formats only.
+    An SVG is rasterized first, as `python-docx` reads raster formats only,
+    and a photo stands upright as the camera was held.
     Raises `UnrecognizedImageError` for a format Word cannot embed.
     """
     self._flush_para()
@@ -1435,11 +1460,7 @@ class DOCX:
     kwargs = {}
     if width: kwargs["width"] = Mm(to_mm(width, self.unit))
     if height: kwargs["height"] = Mm(to_mm(height, self.unit))
-    source = path
-    if is_svg(path):
-      buf = svg_to_png_buffer(path)
-      if buf is not None:
-        source = buf
+    source = (svg_to_png_buffer(path) or path) if is_svg(path) else upright(path)
     add_picture(run, source, **kwargs)
     # Treat image paragraph like a regular body block for collapse purposes.
     self.track_block_spacing(after)

@@ -94,8 +94,9 @@ def _into(
   meta = docx_metadata(fm, metadata)
   if meta: doc.metadata(**meta)
   renderer = MarkdownRenderer(doc, style, base_dir=base_dir, font_dir=font_dir)
-  banner = Banner(doc, style, fm, renderer.frontmatter_file(fm, "logo")) if fm and style.banner \
-    else None
+  banner = None
+  if fm and style.banner:
+    banner = Banner(doc, style, fm, renderer.frontmatter_picture(fm, "logo"))
   _chrome(doc, style, fm)
   _draw(doc, renderer, style, md_text, banner, ends)
 

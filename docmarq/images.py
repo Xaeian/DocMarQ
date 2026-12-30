@@ -1,13 +1,13 @@
 # docmarq/images.py
 
 """
-Pictures for Word: an image as a PNG Word takes, an SVG drawing carried beside its PNG,
+Pictures for Word: an image as a PNG or JPEG Word takes, an SVG drawing carried beside its PNG,
 and the offsets python-docx leaves out.
 The markdown engine embeds its figures through these, the paper banner its logo.
 """
 import io, os
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageOps
 from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.opc.part import Part
 from docx.oxml import OxmlElement
@@ -17,12 +17,43 @@ from .svg import svg_to_png_buffer, is_svg, drawn_only
 _SVG_EXT = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}" # the extension Word 2016 keeps an SVG in
 _ASVG = "http://schemas.microsoft.com/office/drawing/2016/SVG/main"
 
+#------------------------------------------------------------------------------------------ Upright
+
+def exif_turn(im) -> int:
+  """
+  How EXIF says to turn the picture `im`, just opened, to see it upright:
+  `1` for not at all, `2` to `8` as in its table, the sides swapping from `5` on.
+  """
+  try:
+    turn = im.getexif().get(0x0112) if "exif" in im.info else 1 # a TIFF Pillow turns itself
+  except Exception: return 1 # EXIF that does not read turns nothing
+  return turn if turn in range(2, 9) else 1
+
+def seen_size(im) -> tuple[int, int]:
+  """Pixels across and down of the picture `im`, just opened, once a photo is turned upright."""
+  return im.size if exif_turn(im) < 5 else im.size[::-1]
+
+def open_upright(source) -> Image.Image:
+  """The picture at `source`, a photo turned as its EXIF says, which Word does not read."""
+  im = Image.open(source)
+  if exif_turn(im) > 1: ImageOps.exif_transpose(im, in_place=True)
+  return im
+
+def upright(path:str):
+  """A buffer of the photo at `path` turned upright, `path` itself for any other picture."""
+  try:
+    with Image.open(path) as im: turned = exif_turn(im) > 1
+  except Exception: return path # python-docx tells what is wrong with it
+  if not turned: return path
+  return preprocess_to_buffer(path) or path
+
 #--------------------------------------------------------------------------------------- Preprocess
 
 def preprocess_to_buffer(path:str):
   """
-  Open `path`, crop alpha-transparent borders, re-save as PNG into a `BytesIO`.
-  Returns the buffer or `None` if Pillow / file unavailable.
+  Open `path`, crop alpha-transparent borders, re-save into a `BytesIO`,
+  a JPEG as a JPEG and the rest as PNG.
+  Returns the buffer, or `None` for a file that is no picture or does not read to its end.
 
   SVG inputs route through `svg_to_png_buffer` first
   since neither Pillow nor python-docx can read them natively.
@@ -32,26 +63,28 @@ def preprocess_to_buffer(path:str):
   Cropping to the opaque content removes that bias.
 
   Also normalizes format:
-  python-docx rejects JPEGs with non-standard APP segments (e.g. APP2 ICC profile);
-  re-saving as PNG avoids that.
+  python-docx rejects a JPEG that opens with a non-standard APP segment (e.g. APP2 ICC profile),
+  and one saved by Pillow opens with a standard one.
   """
   if not os.path.isfile(path): return None
   if is_svg(path): return svg_to_png_buffer(path)
+  buf = io.BytesIO()
   try:
-    im = Image.open(path)
-    if im.mode == "P":
-      # Converted from a palette, so that `getbbox` sees alpha
-      im = im.convert("RGBA")
-    if im.mode in ("RGBA", "LA"):
-      bbox = im.getbbox()
-      if bbox is not None:
-        im = im.crop(bbox)
-    elif im.mode != "RGB": im = im.convert("RGB")
-    buf = io.BytesIO()
-    im.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
-  except (OSError, ValueError): return None
+    with open_upright(path) as im:
+      if im.format in ("JPEG", "MPO") and im.mode != "CMYK":
+        im.format = "JPEG" # `keep` refuses an MPO, a JPEG with more pictures behind it
+        im.save(buf, "JPEG", quality="keep", icc_profile=im.info.get("icc_profile"))
+      else: _cropped(im).save(buf, "PNG")
+  except Exception: return None # a broken file raises whatever its format does
+  buf.seek(0)
+  return buf
+
+def _cropped(im:Image.Image) -> Image.Image:
+  """`im` without its transparent margins, in a mode Word takes."""
+  if im.mode == "P": im = im.convert("RGBA") # so that `getbbox` sees alpha
+  if im.mode.startswith("I"): im = im.convert("I").point(lambda v: v / 256) # else clipped to white
+  if im.mode in ("RGBA", "LA"): return im.crop(im.getbbox()) # the whole of an empty one
+  return im if im.mode == "RGB" else im.convert("RGB")
 
 #------------------------------------------------------------------------------------------ Picture
 

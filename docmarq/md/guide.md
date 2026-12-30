@@ -77,24 +77,18 @@ For syntax itself, [Markdown](https://github.com/Xaeian/Markdown) is the referen
 PDF is the richer target.
 If a document may end up as DOCX, do not lean on the middle column.
 
-| Written as                    | PDF                                 | DOCX                                   |
-| ----------------------------- | ----------------------------------- | -------------------------------------- |
-| fenced code with language     | coloured by Pygments                | plain, hint is dropped                 |
-| `$x^2$` and `$$…$$`           | drawn, blocks numbered `(1)`, `(2)` | real Word equation, unnumbered         |
-| formula inside table cell     | drawn                               | drops back to `$…$` as text            |
-| formatting in table cell      | bold, links and images all work     | text survives, images leave their alt  |
-| footnote ref `[^1]`           | jumps to definition                 | superscript only, not clickable        |
-| `- [x]` task list             | checkbox                            | literal `[x]`                          |
-| `==mark==`, `^sup^`, `~sub~`  | rendered                            | literal characters                     |
-| `:rocket:`                    | emoji                               | literal `:rocket:`                     |
-| definition list               | rendered                            | one paragraph, literal `:`             |
-| `<b> <i> <code> <br>`         | rendered                            | rendered, only `<br>` in table cells   |
+| Written as                   | PDF                                 | DOCX                            |
+| ---------------------------- | ----------------------------------- | ------------------------------- |
+| fenced code with language    | coloured by Pygments                | plain, hint is dropped          |
+| `$x^2$` and `$$…$$`          | drawn, blocks numbered `(1)`, `(2)` | real Word equation, unnumbered  |
+| footnote ref `[^1]`          | jumps to definition                 | superscript only, not clickable |
+| `- [x]` task list            | checkbox                            | literal `[x]`                   |
+| `==mark==`, `^sup^`, `~sub~` | rendered                            | literal characters              |
+| `:rocket:`                   | emoji                               | literal `:rocket:`              |
+| definition list              | rendered                            | one paragraph, literal `:`      |
 
-Formulas themselves are safe in both.
-Table cells mixing text with anything else are not: in DOCX a cell is a string, so formatting flattens and pictures among text shrink to `[alt]`.
-A picture alone in its cell is drawn in both formats.
+Formulas themselves are safe in both, and so is what table cells hold: bold, links, code, formulas and pictures.
 Both formats render HTML tags `<b>/<strong>`, `<i>/<em>`, `<code>` and `<br>`, and PDF draws `<hr>` as well.
-DOCX table cells hold plain text, so of these they keep only `<br>`.
 Tags carrying attributes are stripped, so `<b class="x">` is not one of them.
 All other HTML goes in both formats, so prefer `---` over `<hr>`.
 
@@ -117,6 +111,8 @@ Give figures their own paragraph and let them size themselves.
 They fill text width as far as their resolution allows, stop at 120mm tall and sit centred, so exported charts span the column while small icons stay icons.
 PDF and DOCX land on the same box.
 
+Photos stand upright as the camera was held.
+
 Images alone in a paragraph share that width: two side by side become two half-width figures, eight become two rows of four.
 Images on the same line as text stay inline at line height, in both formats, so put captions in the next paragraph, never beside the picture.
 
@@ -137,7 +133,8 @@ Title slot sizes a figure by hand when automatic size is wrong:
 
 `scale` runs first, from natural size, then `w` and `h`, then `max_*` clamps the result, so caps always win.
 
-Missing files never stop the conversion: PDF prints `[Image not found: …]`, DOCX leaves alt text, and the document comes out looking finished, with a hole in it.
+Missing or broken files never stop the conversion: PDF prints `[Image not found: …]`, DOCX leaves alt text, and the document comes out looking finished, with a hole in it.
+A warning names each lost picture and the reason.
 
 ### Formulas
 
@@ -152,7 +149,7 @@ PDF numbers display formulas `(1)`, `(2)` down the right margin.
 Fenced `mermaid` blocks compile to PNG and embed like any other figure.
 The same image DSL applies, written after the language, as in ` ```mermaid max_h=80 align=C `.
 
-Without a renderer the source stays a plain fenced block, so the document still builds.
+A diagram that cannot be drawn stays a plain fenced block, so the document still builds, and a warning names the reason.
 
 ### Callouts
 

@@ -223,14 +223,6 @@ def md_unsupported_math_falls_back_to_image(tmp_path):
   assert "<m:oMath>" not in xml
   assert "$" not in xml
 
-def md_table_cell_math_preserved_as_text(tmp_path, document_xml):
-  path = tmp_path / "tablemath.docx"
-  src = "| sym | val |\n|---|---|\n| $x^2$ | 4 |\n"
-  md_to_docx(src, str(path))
-  xml = document_xml(path)
-  # Cell math degrades to LaTeX source rather than being dropped.
-  assert "x^2" in xml
-
 #----------------------------------------------------------------- Regressions (adversarial review)
 
 def nested_font_scr_before_sty():

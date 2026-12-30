@@ -7,6 +7,7 @@ Carries the shared DOCX validator too.
 
 import inspect
 from pathlib import Path
+from PIL import Image
 
 def pytest_pycollect_makeitem(collector, name, obj):
   if inspect.isfunction(obj) and obj.__module__ != collector.obj.__name__:
@@ -39,6 +40,24 @@ def docx_text(path:str) -> str:
     for row in table.rows:
       parts += [c.text for c in row.cells]
   return "\n".join(parts)
+
+def docx_runs(paragraph) -> dict:
+  """The runs of `paragraph` by their text, those of its links too."""
+  from docx.oxml.ns import qn
+  from docx.text.run import Run
+  found = [Run(r, paragraph) for r in paragraph._p.iter(qn("w:r"))]
+  return {run.text: run for run in found if run.text}
+
+def docx_link(paragraph, text:str) -> str:
+  """Where the link on `text` leads: an address, or `#` and a bookmark."""
+  from docx.oxml.ns import qn
+  link = docx_runs(paragraph)[text]._r.getparent()
+  rid = link.get(qn("r:id"))
+  return paragraph.part.rels[rid].target_ref if rid else "#" + link.get(qn("w:anchor"))
+
+def docx_cell(document, row:int=1, column:int=0):
+  """The paragraph of a cell in the first table, by default the first under the header."""
+  return document.tables[0].cell(row, column).paragraphs[0]
 
 def docx_numbered_paras(path:str) -> list:
   """`(text, style, numId)` for every non-empty paragraph."""
@@ -113,3 +132,39 @@ def twips(mm:float) -> str:
 def attrs(element, *names:str) -> list:
   """The values of the `w:` attributes `names` of `element`, `None` where one is missing."""
   return [element.get(f"{{{NS['w']}}}{name}") for name in names]
+
+#----------------------------------------------------------------------------------------- Pictures
+
+# How a camera held each way keeps an upright picture, by the EXIF turn it writes down
+_KEPT = {
+  2: Image.Transpose.FLIP_LEFT_RIGHT,
+  3: Image.Transpose.ROTATE_180,
+  4: Image.Transpose.FLIP_TOP_BOTTOM,
+  5: Image.Transpose.TRANSPOSE,
+  6: Image.Transpose.ROTATE_90,
+  7: Image.Transpose.TRANSVERSE,
+  8: Image.Transpose.ROTATE_270,
+}
+
+def photo(path:Path, turn:int):
+  """A picture blue at its top and red at its left, as a camera held `turn` keeps it."""
+  im = Image.new("RGB", (400, 200), "white")
+  im.paste("red", (0, 0, 80, 200))
+  im.paste("blue", (0, 0, 400, 50))
+  if turn > 1: im = im.transpose(_KEPT[turn])
+  exif = Image.Exif()
+  exif[0x0112] = turn
+  im.save(path, exif=exif)
+
+def upright(color_at) -> bool:
+  """True for a `photo` standing upright, `color_at(x, y)` telling its color there, in shares."""
+  seen = ["".join("01"[v > 127] for v in color_at(x, y)[:3])
+    for x, y in ((.5, .1), (.1, .6), (.9, .6), (.5, .9))]
+  return seen == ["001", "100", "111", "111"] # blue on top, red on the left, white elsewhere
+
+def docx_media(path:str|Path) -> list[tuple[str, Image.Image]]:
+  """Name and picture of each image in the DOCX at `path`."""
+  import zipfile
+  with zipfile.ZipFile(path) as kept:
+    return [(name, Image.open(kept.open(name)).convert("RGB")) for name in kept.namelist()
+      if name.startswith("word/media/")]

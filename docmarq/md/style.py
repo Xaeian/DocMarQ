@@ -117,12 +117,11 @@ class MarkdownStyle:
 
   # Mermaid fenced blocks (```mermaid) render through the `mmdc` CLI to a PNG
   # and get embedded as a regular figure.
-  # When `mmdc` is missing or the diagram fails to compile,
-  # the mermaid.ink HTTP service is tried next (see `mermaid_remote`),
-  # and only then does the source degrade to a regular code block.
+  # Without `mmdc` the mermaid.ink HTTP service draws them (see `mermaid_remote`),
+  # and a diagram that cannot be drawn stays a regular code block, with a warning.
   # `mermaid_enable=False` skips straight to the code block without touching either backend.
   mermaid_enable: bool = True
-  # Allow the mermaid.ink fallback.
+  # Allow the mermaid.ink HTTP fallback where `mmdc` is not installed.
   # It uploads the diagram source to a public third-party service and warns once per process;
   # `False` keeps rendering strictly local.
   mermaid_remote: bool = True

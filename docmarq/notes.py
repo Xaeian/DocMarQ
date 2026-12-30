@@ -39,12 +39,8 @@ class Note:
     self.part = part # hyperlinks and pictures in the note relate to it
     self._style_id = style_id
 
-  def add_paragraph(self, text:str="", style:str|None=None) -> Paragraph:
-    """
-    New paragraph at the end of the note, in the `footnote text` style.
-    One of another style, as a list item or a heading, refuses, as a table does.
-    """
-    if style is not None: raise ValueError(f"a footnote holds plain paragraphs, not {style}")
+  def add_paragraph(self, text:str="") -> Paragraph:
+    """New paragraph at the end of the note, in the `footnote text` style."""
     p = OxmlElement("w:p")
     p.get_or_add_pPr().get_or_add_pStyle().val = self._style_id
     self.element.append(p)

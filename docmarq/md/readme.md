@@ -30,7 +30,8 @@ Packages that lay out pages themselves work in steps:
 - `renderer.render_tokens(tokens[a:b])` writes any slice after the last block
 - `renderer.render_tokens(part, style)` sets that part in its own style: font, size, leading, paragraph gap; heading slugs run on across parts
 - `renderer.render_tokens(part, below=mm)` matches pdfmarq, where it keeps room under columns; each call opens and closes sections of its own
-- `renderer.frontmatter_file(fm, key)` gives the file that `key` names in frontmatter, warning when it is missing
+- `renderer.frontmatter_file(fm, key)` gives the file that `key` names in frontmatter, warning when it is missing;
+  `renderer.frontmatter_picture(fm, key)` warns of a picture that does not open as well
 - `renderer.write_inline(inline)` writes runs of an inline token into the open paragraph, for text a package sets itself, such as captions
 
 Functions of `docmarq.md` go with them:
@@ -190,9 +191,9 @@ Fenced code stays plain, its language accepted and ignored, and a `mermaid` bloc
 Word handles pagination on open, so there's no analytical page-break pass.
 Paragraphs and tables reflow naturally.
 
-Table cells hold plain text, formatting flattened, except for one picture alone, which is drawn as pdfmarq draws it.
-Pictures among text of a cell leave `[alt]`.
-Inline HTML tags pdfmarq draws, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>` and `<br>`, are drawn alike, table cells keeping only `<br>`.
+Table cells and headings hold what paragraphs do: emphasis, code, links, formulas and pictures.
+A picture alone in its cell is sized as pdfmarq sizes it.
+Inline HTML tags pdfmarq draws, `<b>`, `<strong>`, `<i>`, `<em>`, `<code>` and `<br>`, are drawn alike.
 Other raw HTML is dropped, so prefer `---` over `<hr>`.
 
 CommonMark reads an image over a `---` line as a setext heading holding that picture.
@@ -252,13 +253,12 @@ MarkdownStyle(
 ```
 
 Image fallback needs matplotlib (`pip install docmarq[math]`).
-Without it, unconvertible formulas degrade to their LaTeX source as inline code.
+Without it, or where matplotlib cannot draw them either, formulas stay in the document as code, with a warning naming the reason.
 
 ## Not supported (use `pdfmarq` if you need them)
 
 - Syntax highlighting in fenced code _(language hint is accepted, ignored)_
 - Task lists, `==mark==`, `^sup^`, `~sub~`, emoji shortcodes and definition lists, which stay literal text
-- Rich inline content inside table cells _(math in a cell degrades to `$latex$` source text)_
 - Clickable footnote references: `[^1]` prints superscript `[1]`, and definitions collect at the end
 
 ## Optional deps for features
@@ -272,4 +272,9 @@ System tool via npm, **not on PyPI**:
   Without it diagram source goes to `mermaid.ink` over HTTP, with one warning per process.
   `mermaid_remote=False` keeps it offline and renders a code block instead.
 
-Missing dependencies degrade their feature and say so _(mermaid blocks render as regular code blocks)_.
+Missing dependencies degrade their feature, never the document: diagrams and formulas come out as their own source, with a warning naming the reason.
+
+## Drawings kept on disk
+
+Drawn diagrams stay in `~/.cache/marq`, where the next document finds them, and pdfmarq reads the same ones.
+`MARQ_CACHE_DIR` in the environment names another folder.

@@ -62,7 +62,8 @@ def _apply_run_format(
   f = run.font
   if seg.code:
     f.name = code_family or Defaults.CODE_FAMILY
-    f.size = Pt(code_size or default_size * Defaults.CODE_SIZE_RATIO)
+    size = code_size or (default_size or 0) * Defaults.CODE_SIZE_RATIO
+    if size: f.size = Pt(size) # a heading keeps the size of its style
     f.color.rgb = RGBColor(*rgb255(code_color or Defaults.CODE_COLOR))
   else:
     if seg.family or default_family:

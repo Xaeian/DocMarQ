@@ -6,6 +6,8 @@ No crash, and the ZIP magic header is there.
 """
 
 import pytest
+from docx import Document
+from docx.oxml.styles import CT_Styles
 from conftest import assert_valid_docx
 from docmarq import DOCX, Align, Styles, TableStyle
 
@@ -66,6 +68,15 @@ def docx_colors_hex_and_tuple(tmp_path):
     doc.text("hex", color="#1f2328").enter()
     doc.text("tuple", color=(0.03, 0.41, 0.85))
   assert_valid_docx(path)
+
+def docx_goes_through_its_styles_once_a_name(tmp_path, monkeypatch):
+  gone, find = [], CT_Styles.default_for
+  monkeypatch.setattr(CT_Styles, "default_for", lambda *kind: gone.append(1) or find(*kind))
+  with DOCX(str(tmp_path / "a.docx")) as doc:
+    for _ in range(9): doc.heading("Head").bullet("Item").para("Text ").text("bold", bold=True)
+  assert len(gone) == 2 # one of a heading, one of a list
+  assert {p.style.name for p in Document(doc.path).paragraphs} == {
+    "Heading 1", "List Bullet", "Normal"}
 
 def docx_metadata(tmp_path):
   path = tmp_path / "meta.docx"

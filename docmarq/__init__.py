@@ -23,7 +23,7 @@ __python__ = ">=3.10"
 __description__ = "DOCX generation library with fluent API"
 __author__ = "Xaeian"
 __keywords__ = ["docx", "word", "ooxml", "document", "generation"]
-__dependencies__ = ["python-docx", "svglib", "rlPyCairo", "Pillow"]
+__dependencies__ = ["python-docx", "svglib", "rlPyCairo", "Pillow>=9.4"]
 # Packages imported under another name than the one pip installs them by.
 # Without this hint a missing `python-docx` reads `No module named 'docx'`.
 __import_names__ = {"python-docx": "docx", "Pillow": "PIL"}

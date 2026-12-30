@@ -21,9 +21,10 @@ Example:
   >>> buf = svg_to_png_buffer("logo.svg")
   >>> # buf is a BytesIO of PNG bytes, its `svg` the source, or None when rasterizing is impossible
 """
-import io, threading, warnings
+import io, sys, threading, warnings
 import xml.etree.ElementTree as ET
 from importlib import import_module
+from PIL import Image
 from . import svgmarkers
 from .fonts import resolve_ttf
 
@@ -77,9 +78,20 @@ def svg_to_png_buffer(path:str):
       drawing.scale(s, s)
       drawing.width *= s
       drawing.height *= s
-    png_bytes = renderPM.drawToString(drawing, fmt="PNG")
+    png = io.BytesIO()
+    _pixels(renderPM.drawToPMCanvas(drawing)).save(png, "PNG")
   except Exception: return None
-  return Raster(png_bytes, path)
+  return Raster(png.getvalue(), path)
+
+def _pixels(canvas) -> Image.Image:
+  """
+  The picture on a `canvas` of `renderPM`, read from Cairo at once:
+  its own `toPIL` reorders the bytes of each pixel in Python, which takes seconds a drawing.
+  """
+  surface = getattr(getattr(canvas, "_gs", None), "surface", None)
+  if surface is None: return canvas.toPIL()
+  return Image.frombytes("RGB", (surface.get_width(), surface.get_height()), surface.get_data(),
+    "raw", "BGRX" if sys.byteorder == "little" else "XRGB", surface.get_stride())
 
 class Raster(io.BytesIO):
   """The PNG bytes of an SVG, which keep the path of the SVG in `svg`."""

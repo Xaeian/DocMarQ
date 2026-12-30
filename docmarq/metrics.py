@@ -50,6 +50,12 @@ def _face(family:str, bold:bool, font_dir:str|None=None) -> ImageFont.FreeTypeFo
 
 #------------------------------------------------------------------------------------------ Measure
 
+@lru_cache(maxsize=16384) # a table asks for its words again and again, and Pillow is slow
+def _length(text:str, family:str, bold:bool, font_dir:str|None) -> float|None:
+  """Length of `text` in the TTF behind `family` at `_LOAD_PT`, or `None` when none is found."""
+  face = _face(family, bold, font_dir)
+  return face and face.getlength(text)
+
 def text_width_mm(
   text:str, family:str, size_pt:float, bold:bool = False,
   font_dir:str|None = None,
@@ -58,7 +64,7 @@ def text_width_mm(
   Width of `text` set in `family` at `size_pt`, in mm,
   from its file in `font_dir` where that holds one, as a document carrying its faces sets it.
   """
-  face = _face(family, bold, font_dir)
-  if face is not None: return face.getlength(text) * size_pt / _LOAD_PT * Unit.PT
+  length = _length(text, family, bold, font_dir)
+  if length is not None: return length * size_pt / _LOAD_PT * Unit.PT
   # Helvetica is wider than Calibri, so a guess from it errs toward a column that holds its words
   return stringWidth(text, "Helvetica-Bold" if bold else "Helvetica", size_pt) * Unit.PT

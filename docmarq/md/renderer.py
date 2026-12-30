@@ -20,7 +20,10 @@ Example:
   >>> doc.save()
 """
 import os, re, warnings
+from collections.abc import Iterator
+from functools import partial
 from importlib.util import find_spec
+from unicodedata import category
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 from mdit_py_plugins.footnote import footnote_plugin
@@ -32,15 +35,16 @@ from docx.oxml import OxmlElement
 from docx.image.exceptions import UnrecognizedImageError
 from PIL import Image
 from ..core import DOCX
-from ..constants import Align, Defaults
+from ..constants import Align, Defaults, Unit
 from ..styles import TableStyle
 from ..utils import mm_to_pt, eighths, color_hex, align_to_docx, smaller_size
 from ..svg import register_fonts, is_svg
 from ..images import add_picture, preprocess_to_buffer, pin_offsets
-from ..tables import TablePicture, check_table_rules
+from ..metrics import text_width_mm
+from ..tables import TableCell, TablePicture, TableText, check_table_rules
 from .style import MarkdownStyle
 from .frontmatter import split_frontmatter
-from ..warn import caller_level
+from ..warn import caller_level, measuring, warn_user
 from .tokens import (get_attr, find_close, CALLOUT_RE, bind_children,
   is_pagebreak_directive, is_group_open_directive, is_group_close_directive, group_options,
   html_tag, SWITCHES, BREAK)
@@ -188,11 +192,16 @@ class MarkdownRenderer:
     """
     s = self.style
     mode = s.head_mode.lower()
-    sizes = (s.h1_size, s.h2_size, s.h3_size, s.h4_size, s.h5_size, s.h6_size)
-    for level, size in enumerate(sizes, 1):
-      self.doc.heading_style(level, size=s.body_size if size is None else size,
+    for level in range(1, 7):
+      self.doc.heading_style(level, size=self._head_size(level),
         bold="bold" in mode, italic=True if "italic" in mode else None, color=s.head_color,
         rule=(level == 1 and s.h1_underline) or (level == 2 and s.h2_underline))
+
+  def _head_size(self, level:int) -> float:
+    """Size (pt) `style` gives a heading of `level`, the body's where it names none."""
+    s = self.style
+    sizes = (s.h1_size, s.h2_size, s.h3_size, s.h4_size, s.h5_size, s.h6_size)
+    return s.body_size if sizes[level - 1] is None else sizes[level - 1]
 
   def _typeset(self):
     """Body typography of `style` on the document: leading, paragraph gap, inline code."""
@@ -282,6 +291,7 @@ class MarkdownRenderer:
       doc.columns(1)
       self._render_tokens(wide)
 
+  @measuring()
   def _spans(self, block:list[Token]) -> bool:
     """
     Whether `block` goes across the page between sections of columns: a group opened `wide`,
@@ -310,8 +320,15 @@ class MarkdownRenderer:
     path = image_utils.resolve_path(str(raw), self.base_dir)
     if path and os.path.isfile(path): return path
     if warn:
-      warnings.warn(f"frontmatter `{key}: {raw}` not found (base_dir={self.base_dir}); "
-        "written without it", RuntimeWarning, stacklevel=caller_level())
+      warn_user(f"frontmatter `{key}: {raw}` not found (base_dir={self.base_dir}); "
+        "written without it")
+    return None
+
+  def frontmatter_picture(self, fm:dict, key:str, warn:bool=True) -> str|None:
+    """`frontmatter_file` for a picture, as a logo: one that does not open gives `None` as well."""
+    path = self.frontmatter_file(fm, key, warn)
+    if path is None or image_utils.load_image_info(path): return path
+    if warn: image_utils.warn_lost_image(str(fm[key]), path)
     return None
 
   #------------------------------------------------------------------------------------- Directives
@@ -432,11 +449,15 @@ class MarkdownRenderer:
     Registers the slug as a Word bookmark so `[text](#slug)` internal links resolve here.
     """
     self.doc.heading(level=level, **self._head_gaps())
-    p = self.doc.paragraph
     anchor = slug.slugify_inline(inline_token)
     if anchor:
       self.doc.bookmark(self._anchors + slug.dedupe(anchor, self._slug_uses))
-    self._add_runs_to_heading(p, inline_token)
+    body = self.doc.text_style
+    self.doc.text_style = body.copy(font_size=self._head_size(level)) # for pictures in the line
+    try:
+      self.write_inline(inline_token, heading=True)
+    finally:
+      self.doc.text_style = body
 
   def _hr(self):
     """Horizontal rule in the style's color and thickness."""
@@ -452,52 +473,6 @@ class MarkdownRenderer:
     if s.head_gap_top is not None: gaps["space_before"] = mm_to_pt(s.para_gap + s.head_gap_top)
     if s.head_gap_bot is not None: gaps["space_after"] = mm_to_pt(s.head_gap_bot)
     return gaps
-
-  def _add_runs_to_heading(self, p, inline_token:Token):
-    """
-    Walk inline children and add runs to a Heading paragraph.
-    Inherits size/color from the Heading style.
-    Overrides the font when `font_head` is set.
-    """
-    state = {"bold": False, "italic": False, "strike": False, "code": False}
-    font_head = self.style.font_head
-    for c in self._children(inline_token):
-      ct = c.type
-      if ct == "text":
-        run = p.add_run(c.content)
-        if state["code"]: run.font.name = self.style.font_mono
-        elif font_head: run.font.name = font_head
-        if state["bold"]: run.bold = True
-        if state["italic"]: run.italic = True
-        if state["strike"]: run.font.strike = True
-      elif ct == "code_inline":
-        run = p.add_run(c.content)
-        run.font.name = self.style.font_mono
-        if state["bold"]: run.bold = True
-        if state["italic"]: run.italic = True
-        if state["strike"]: run.font.strike = True
-      elif ct == "strong_open": state["bold"] = True
-      elif ct == "strong_close": state["bold"] = False
-      elif ct == "em_open": state["italic"] = True
-      elif ct == "em_close": state["italic"] = False
-      elif ct == "s_open": state["strike"] = True
-      elif ct == "s_close": state["strike"] = False
-      elif ct == "math_inline":
-        # Heading math inherits the heading run size (`size_halfpt=None`)
-        # so it scales with the heading rather than rendering at body size.
-        _, color_hex = self._math_run_props()
-        self._append_inline_math(p, c.content, None, color_hex)
-      elif ct == "softbreak": p.add_run(c.content or " ")
-      elif ct == "hardbreak": p.add_run("\n")
-      elif ct == "html_inline": self._html_state(html_tag(c), state, lambda: p.add_run("\n"))
-
-  @staticmethod
-  def _html_state(tag:str, state:dict, line_break):
-    """An inline HTML tag of the whitelist applied: emphasis or code switched, or a line broken."""
-    if tag in BREAK: line_break()
-    for opens, closes, key in SWITCHES:
-      if tag in opens: state[key] = True
-      elif tag in closes: state[key] = False
 
   #-------------------------------------------------------------------------------------- Paragraph
 
@@ -525,66 +500,62 @@ class MarkdownRenderer:
     letters = self.style.bind_single_letters
     return bind_children(children, letters) if letters else children
 
-  def write_inline(self, inline_token:Token):
+  def write_inline(self, inline_token:Token, heading:bool=False):
     """
     Write the runs of an inline token into the open paragraph, as the engine writes a paragraph:
-    emphasis, code, links and formulas included.
+    emphasis, code, links, formulas and images included.
     Public for a package that sets text of its own, as a caption.
-
-    A state-machine walk of the inline children,
-    each one or more `doc.text()` / `doc.link()` / `doc.line_break()` calls.
+    In a `heading` text keeps the size and color of its style, and code changes the face alone.
     """
-    state = {"bold": False, "italic": False, "strike": False, "code": False,
-      "link_url": None, "link_target": None}
-
-    def kwargs():
-      k = {}
-      if state["bold"]: k["bold"] = True
-      if state["italic"]: k["italic"] = True
-      if state["strike"]: k["strike"] = True
-      return k
-
-    for c in self._children(inline_token):
+    for c, look in self._styled(inline_token):
       ct = c.type
-      if ct == "text":
-        # A link in the colour the style gives links, as the PDF engine draws one
-        if state["link_target"]:
-          self.doc.link(c.content, target=state["link_target"], color=self.style.link_color,
-            **kwargs())
-        elif state["link_url"]:
-          self.doc.link(c.content, url=state["link_url"], color=self.style.link_color, **kwargs())
-        else:
-          self.doc.text(c.content, code=state["code"], **kwargs())
-      elif ct == "code_inline":
-        # Takes the bold, italic or strike around it, as in `*foo `code` bar*`
-        self.doc.text(c.content, code=True, **kwargs())
-      elif ct == "strong_open": state["bold"] = True
-      elif ct == "strong_close": state["bold"] = False
-      elif ct == "em_open": state["italic"] = True
-      elif ct == "em_close": state["italic"] = False
-      elif ct == "s_open": state["strike"] = True
-      elif ct == "s_close": state["strike"] = False
-      elif ct == "link_open":
-        href = get_attr(c, "href") or ""
-        # `#anchor` validated against pre-scanned slugs, unknown → plain text.
-        anchor = slug.resolve_anchor(href, self._known_slugs)
-        if anchor is not None:
-          state["link_target"] = self._anchors + anchor
-        else:
-          state["link_url"] = self._resolve_link(href)
-      elif ct == "link_close":
-        state["link_url"] = None
-        state["link_target"] = None
-      elif ct == "math_inline":
-        self._render_inline_math(c.content)
+      if ct == "text": self._write_text(c.content, look, heading)
+      elif ct == "code_inline": self._write_text(c.content, {**look, "code": True}, heading)
+      elif ct == "math_inline": self._render_inline_math(c.content, heading)
       elif ct == "softbreak": self.doc.text(c.content or " ") # a no-break space after a bound word
-      elif ct == "hardbreak": self.doc.line_break()
-      elif ct == "html_inline": self._html_state(html_tag(c), state, self.doc.line_break)
+      elif ct == "hardbreak": self.doc.text("\n") # sized as its text, or it makes the line taller
       elif ct == "image": self._render_inline_image(c)
       elif ct == "footnote_ref":
         # `[^N]` → superscript `[1]` link style.
-        label = (c.meta or {}).get("label") or ""
-        self.doc.text(f"[{label}]", superscript=True, color=self.style.link_color)
+        self.doc.text(_text(c), superscript=True, color=self.style.link_color)
+
+  def _write_text(self, content:str, look:dict, heading:bool):
+    """A run of `content` in `look`, a `heading` giving it the size and color."""
+    s = self.style
+    if heading:
+      look = {**look, "code": False, "family": s.font_mono if look["code"] else s.font_head}
+    self.doc.text(content, **look)
+
+  def _styled(self, inline_token:Token) -> Iterator[tuple[Token, dict]]:
+    """
+    Each child of `inline_token` that sets something, with the look open around it
+    as `DOCX.text()` takes it: emphasis, code, a link and its color.
+    A `<br>` comes as the `hardbreak` it is.
+    """
+    look = {"bold": False, "italic": False, "strike": False, "code": False}
+    link = {}
+    for c in self._children(inline_token):
+      name, _, edge = c.type.rpartition("_")
+      tag = html_tag(c)
+      if name in _EMPHASIS: look[_EMPHASIS[name]] = edge == "open"
+      elif name == "link": link = self._link(c) if edge == "open" else {}
+      elif tag in BREAK: yield Token("hardbreak", "br", 0), {**look, **link}
+      elif c.type == "html_inline":
+        for opens, closes, key in SWITCHES:
+          if tag in opens or tag in closes: look[key] = tag in opens
+      else: yield c, {**look, **link}
+
+  def _link(self, opening:Token) -> dict:
+    """
+    The look of a link's text: where it leads, in the color the style gives links,
+    as the PDF engine draws one. `{}` where it leads nowhere, so its text stays plain.
+    """
+    href = get_attr(opening, "href") or ""
+    # `#anchor` validated against pre-scanned slugs, unknown → plain text.
+    anchor = slug.resolve_anchor(href, self._known_slugs)
+    if anchor is not None: found = {"link_target": self._anchors + anchor}
+    else: found = {"link_url": self._resolve_link(href)}
+    return {**found, "color": self.style.link_color} if any(found.values()) else {}
 
   def _resolve_link(self, href:str) -> str|None:
     """
@@ -794,33 +765,25 @@ class MarkdownRenderer:
     body_pt = self.doc.text_style.font_size or Defaults.FONT_SIZE
     return round(body_pt * 2), color_hex(self.style.body_color)
 
-  def _render_inline_math(self, latex:str):
+  def _render_inline_math(self, latex:str, heading:bool=False):
     """
-    Inline `$...$`: append a native OMML equation to the current paragraph,
-    falling back to an inline image when the LaTeX is outside the OMML subset.
+    Inline `$...$`: a native OMML equation in the open paragraph,
+    an image when the LaTeX is outside the OMML subset.
+
+    A `heading` leaves a formula the size of its paragraph.
+    Body text passes its own size, or a formula would fall back to the 11pt of Word's `Normal`.
     """
     if self.doc.paragraph is None:
       self.doc.para()
     size_halfpt, color_hex = self._math_run_props()
-    self._append_inline_math(self.doc.paragraph, latex, size_halfpt, color_hex)
-
-  def _append_inline_math(self, p, latex:str, size_halfpt:int|None, color_hex:str):
-    """
-    Append inline math to paragraph `p` (works for body paragraphs and headings).
-    Native OMML first, an image when conversion fails.
-
-    `size_halfpt=None` leaves a formula the size of its paragraph, as a heading wants.
-    Body text passes its own size, or a formula would fall back to the 11pt of Word's `Normal`.
-    """
     try:
-      omath = latex_to_omath(latex, size_halfpt=size_halfpt,
+      omath = latex_to_omath(latex, size_halfpt=None if heading else size_halfpt,
         color_hex=color_hex, display=False)
-      p._p.append(omath)
-      return
-    except (MathConversionError, RecursionError):
+    except (MathConversionError, RecursionError) as e:
       # `RecursionError` can escape the depth guard through nested sub-parsers.
-      pass
-    self._append_inline_math_image(p, latex)
+      self._render_inline_math_image(latex, e, heading)
+      return
+    self.doc.paragraph._p.append(omath)
 
   def _render_math_block(self, latex:str):
     r"""
@@ -834,8 +797,8 @@ class MarkdownRenderer:
     if tag:
       try:
         omath = latex_to_omath(latex, size_halfpt=size_halfpt, color_hex=color_hex)
-      except (MathConversionError, RecursionError):
-        self._render_math_block_image(latex, tag)
+      except (MathConversionError, RecursionError) as e:
+        self._render_math_block_image(latex, e, tag)
         return
       p = self._tagged_equation_para(tag)
       # Order in the XML is the order on the line: tab, equation, tab, label
@@ -845,8 +808,8 @@ class MarkdownRenderer:
     try:
       omath_para = build_omath_para(latex, size_halfpt=size_halfpt,
         color_hex=color_hex, align="center")
-    except (MathConversionError, RecursionError):
-      self._render_math_block_image(latex)
+    except (MathConversionError, RecursionError) as e:
+      self._render_math_block_image(latex, e)
       return
     p = self.doc.new_para()
     self.doc.apply_para_spacing(p)
@@ -878,28 +841,23 @@ class MarkdownRenderer:
 
   #---------------------------------------------------------------------------- Math image fallback
 
-  def _append_inline_math_image(self, p, latex:str):
+  def _render_inline_math_image(self, latex:str, why:Exception, heading:bool):
     """
-    Render `latex` to a PNG and embed it inline in paragraph `p`,
+    Render `latex` to a PNG and embed it inline in the open paragraph,
     dropped onto the text baseline.
     Without matplotlib, or when mathtext cannot parse it either,
-    the LaTeX body is written as inline `code`, never with its `$`.
+    the LaTeX body is written as inline `code`, never with its `$`, warning `why`.
     """
     body_pt = self.doc.text_style.font_size or Defaults.FONT_SIZE
     result = render_math_png(latex, fontsize_pt=body_pt,
       color=self.style.body_color, fontset=self.style.math_fontset)
     if result is None:
-      self._warn_math_fallback()
-      self.doc.text(latex, code=True)
+      _warn_formula(latex, why)
+      self._write_text(latex, {"code": True}, heading)
       return
     buf, _w_mm, h_mm, baseline_mm = result
-    run = p.add_run()
-    try:
-      add_picture(run, buf, height=Mm(h_mm))
-    except Exception:
-      self._warn_math_fallback()
-      self.doc.text(latex, code=True)
-      return
+    run = self.doc.paragraph.add_run()
+    add_picture(run, buf, height=Mm(h_mm))
     pin_offsets(run)
     # Shift down by the descent so formula baseline aligns with text baseline.
     # `<w:position>` is in half-points, positive = raised.
@@ -907,9 +865,9 @@ class MarkdownRenderer:
     if descent_pt > 0.1:
       self._set_run_vertical_position(run, -round(descent_pt * 2))
 
-  def _render_math_block_image(self, latex:str, tag:str|None=None):
+  def _render_math_block_image(self, latex:str, why:Exception, tag:str|None=None):
     """
-    Centered block image for a display formula outside the OMML subset.
+    Centered block image for a display formula the OMML subset refuses, `why` naming the reason.
     With a `tag`, the image sits between the label tabs instead.
     """
     body_pt = self.doc.text_style.font_size or Defaults.FONT_SIZE
@@ -918,7 +876,7 @@ class MarkdownRenderer:
       color=self.style.body_color, fontset=self.style.math_fontset)
     if result is None:
       # The LaTeX body as centered code, never with its `$$`
-      self._warn_math_fallback()
+      _warn_formula(latex, why)
       self.doc.para(align=Align.CENTER)
       self.doc.text(latex + (f"  {tag}" if tag else ""), code=True)
       return
@@ -945,19 +903,6 @@ class MarkdownRenderer:
       rpr.append(pos)
     pos.set(qn("w:val"), str(half_points))
 
-  def _warn_math_fallback(self):
-    """
-    Warn on total render failure.
-    Message varies: matplotlib missing vs. present but unable to parse this LaTeX.
-    """
-    if find_spec("matplotlib") is None:
-      msg = ("math formula could not be rendered (install matplotlib for the "
-        "image fallback: pip install docmarq[math]); rendering LaTeX as text")
-    else:
-      msg = ("math formula is outside both the OMML subset and matplotlib "
-        "mathtext; rendering LaTeX source as code text")
-    warnings.warn(msg, RuntimeWarning, stacklevel=2)
-
   #----------------------------------------------------------------------------------------- Images
 
   def _render_inline_image(self, img:Token):
@@ -967,26 +912,39 @@ class MarkdownRenderer:
     its bottom a quarter of the size below the baseline.
     One that will not load leaves `[alt]` in muted italics.
     """
-    s = self.style
     size_pt = self.doc.text_style.font_size or Defaults.FONT_SIZE
     info, picture = self._load_picture(img)
     if picture is None:
-      alt = img.content or get_attr(img, "src") or ""
-      self.doc.text(f"[{alt}]", italic=True, color=s.muted_color)
+      self._warn_lost_image(img)
+      self.doc.text(_text(img), italic=True, color=self.style.muted_color)
       return
-    w_mm, h_mm = image_utils.size_inline(info, s.inline_image_max_h * size_pt / s.body_size)
+    w_mm, h_mm = self._inline_size(info, size_pt)
     if self.doc.paragraph is None: self.doc.para()
     run = self.doc.paragraph.add_run()
     add_picture(run, picture, width=Mm(w_mm), height=Mm(h_mm))
     pin_offsets(run)
     self._set_run_vertical_position(run, -round(size_pt * 0.24 * 2)) # half-points
 
+  def _inline_size(self, info:image_utils.ImageInfo, size_pt:float) -> tuple[float, float]:
+    """mm of an image in a line of text set at `size_pt`."""
+    s = self.style
+    return image_utils.size_inline(info, s.inline_image_max_h * size_pt / s.body_size)
+
+  def _image_info(self, img:Token) -> image_utils.ImageInfo|None:
+    """What sizes a local image, `None` for one that will not open."""
+    path = image_utils.resolve_path(get_attr(img, "src") or "", self.base_dir)
+    return image_utils.load_image_info(path, {"title": get_attr(img, "title")}) if path else None
+
   def _load_picture(self, img:Token) -> tuple:
     """`(info, picture)` of a local image ready to embed, `(None, None)` when it will not load."""
-    path = image_utils.resolve_path(get_attr(img, "src") or "", self.base_dir)
-    info = image_utils.load_image_info(path, {"title": get_attr(img, "title")}) if path else None
-    picture = preprocess_to_buffer(path) if info else None
+    info = self._image_info(img)
+    picture = preprocess_to_buffer(info.src) if info else None
     return (info, picture) if picture is not None else (None, None)
+
+  def _warn_lost_image(self, img:Token):
+    """Say that the image `img` is not in the document, and why."""
+    src = get_attr(img, "src") or ""
+    image_utils.warn_lost_image(src, image_utils.resolve_path(src, self.base_dir))
 
   def _render_images(self, imgs:list[Token]):
     """
@@ -1036,13 +994,10 @@ class MarkdownRenderer:
       alt = "".join(c.content for c in img.children if c.type == "text")
     dsl = image_utils.parse_image_dsl(get_attr(img, "title"))
     path = image_utils.resolve_path(src, self.base_dir)
-    if not path or not os.path.isfile(path):
-      self.doc.para()
-      self.doc.text(alt or f"[image: {src}]", italic=True)
-      return
-    if not self._try_insert_image(path, dsl=dsl):
-      self.doc.para()
-      self.doc.text(alt or f"[image: {src}]", italic=True)
+    if path and os.path.isfile(path) and self._try_insert_image(path, dsl=dsl): return
+    self._warn_lost_image(img)
+    self.doc.para()
+    self.doc.text(alt or f"[image: {src}]", italic=True)
 
   def _try_insert_image(
     self, path:str, dsl:image_utils.ImageDSL|None = None,
@@ -1053,7 +1008,7 @@ class MarkdownRenderer:
 
     Every image goes through Pillow to:
       1. Crop transparent padding, which Word shows and which shifts and shrinks the picture.
-      2. Save it as PNG, since `python-docx` rejects a JPEG with an ICC profile.
+      2. Save it anew, since `python-docx` rejects a JPEG with an ICC profile.
       3. Rasterize an SVG, which `python-docx` cannot take.
 
     `dsl.align` is applied to the paragraph after the insert.
@@ -1070,33 +1025,20 @@ class MarkdownRenderer:
     generated:bool = False,
   ) -> tuple:
     """
-    `(src, width_mm, height_mm)` ready for `_insert_pictures`.
-    `src` is the preprocessed buffer when Pillow could open the file, else the path.
+    `(picture, width_mm, height_mm)` ready for `_insert_pictures`, the picture as Word takes it.
+    A file that is none raises `OSError`.
     `generated` marks a raster made here from vector source,
     which carries no resolution the width has to respect.
     """
+    picture = preprocess_to_buffer(path)
+    if picture is None: raise OSError("no picture")
     # The buffer is a re-save, so DPI comes from the source, and a vector has none
     dpi = None if generated or is_svg(path) else image_utils.read_dpi(path)
-    buf = preprocess_to_buffer(path)
-    src = path if buf is None else buf
-    w, h = self._compute_dims(src, content_w, self.style.image_max_h, dsl, dpi)
-    if buf is not None: buf.seek(0)
-    return src, w, h
-
-  def _compute_dims(
-    self, src, content_w:float, max_h:float,
-    dsl:image_utils.ImageDSL, dpi:float|None,
-  ) -> tuple[float|None, float]:
-    """Read natural dims from a path or buffer and apply DSL overrides."""
-    seek = getattr(src, "seek", None)
-    try:
-      if seek: seek(0)
-      with Image.open(src) as im:
-        nat_w, nat_h = im.size
-      if seek: seek(0)
-    except (OSError, ValueError): return (None, max_h)
-    return image_utils.apply_dsl_dims(nat_w, nat_h, content_w, max_h, dsl,
+    with Image.open(picture) as im: nat_w, nat_h = im.size
+    picture.seek(0)
+    w, h = image_utils.apply_dsl_dims(nat_w, nat_h, content_w, self.style.image_max_h, dsl,
       dpi, self.style.image_min_dpi)
+    return picture, w, h
 
   #---------------------------------------------------------------------------------------- Mermaid
 
@@ -1258,11 +1200,11 @@ class MarkdownRenderer:
   def _table_rows(self, tokens:list[Token], start:int) -> tuple[list|None, list[list], list, int]:
     """`(header, body, aligns, end)` of the table opened at `start`, `end` at its close."""
     end = find_close(tokens, start, "table_open", "table_close")
-    header_cells: list[str|TablePicture] = []
-    body_rows: list[list[str|TablePicture]] = []
+    header_cells: list[TableCell] = []
+    body_rows: list[list[TableCell]] = []
     aligns: list[str] = []
     in_header = False
-    current_row: list[str|TablePicture] = []
+    current_row: list[TableCell] = []
     j = start + 1
     while j < end:
       t = tokens[j]
@@ -1281,7 +1223,7 @@ class MarkdownRenderer:
           else: aligns.append(Align.LEFT)
         close_type = "th_close" if tt == "th_open" else "td_close"
         k = j + 1
-        cell: str|TablePicture = ""
+        cell: TableCell = ""
         while k < end and tokens[k].type != close_type:
           if tokens[k].type == "inline": cell = self._table_cell(tokens[k])
           k += 1
@@ -1298,15 +1240,20 @@ class MarkdownRenderer:
       row_bg_odd=s.table_zebra_bg if s.table_zebra else None,
       rules=s.table_rules, double=s.table_double)
 
-  def _table_cell(self, inline:Token) -> str|TablePicture:
+  def _table_cell(self, inline:Token) -> TableCell:
     """
-    What a table cell holds: the picture of a cell that is one local image,
-    sized as pdfmarq sizes it, else its text flattened by `_inline_to_plain`.
+    What a table cell holds: a string where its text has one look,
+    the picture of a cell that is one local image, sized as pdfmarq sizes it, else `TableText`.
     """
-    children = [c for c in inline.children or [] if c.type not in ("softbreak", "hardbreak")]
-    if len(children) != 1 or children[0].type != "image": return self._cell_text(inline)
-    info, picture = self._load_picture(children[0])
-    if picture is None: return self._cell_text(inline)
+    children = self._children(inline)
+    if all(c.type == "text" for c in children): return "".join(c.content for c in children)
+    if len(children) == 1 and children[0].type == "image":
+      info, picture = self._load_picture(children[0])
+      if picture is not None: return self._cell_picture(info, picture)
+    return TableText(partial(self.write_inline, inline), partial(self._extent, inline))
+
+  def _cell_picture(self, info:image_utils.ImageInfo, picture) -> TablePicture:
+    """The `picture` of an image alone in its cell, and the widths it lets its column take."""
     s = self.style
     low, high = image_utils.cell_intrinsic_w_mm(info, s.inline_image_max_h, s.cell_image_max_w,
       cell_image_scale=s.cell_image_scale)
@@ -1314,40 +1261,59 @@ class MarkdownRenderer:
       s.cell_image_max_w, s.cell_image_scale)
     return TablePicture(picture, width, height, low, high)
 
-  def _cell_text(self, inline:Token) -> str:
-    """The text of a table cell, flattened, its words kept together as the style binds them."""
-    return self._inline_to_plain(inline.copy(children=self._children(inline)))
-
-  #---------------------------------------------------------------------------------------- Helpers
-
-  @staticmethod
-  def _inline_to_plain(inline_token:Token) -> str:
+  @measuring()
+  def _extent(self, inline:Token, family:str, size_pt:float, bold:bool) -> tuple[float, float]:
     """
-    Flatten an inline token into a plain string for cells/short snippets.
-
-    A cell holds text, so formatting that needs its own XML does not survive:
-    a link keeps its words and loses the href, an image among text leaves `[alt]`,
-    and math stays in `$...$` notation.
-    Footnote references keep their `[n]` marker
-    so the note at the end of the document still has something pointing at it.
+    mm of the widest word and of the longest line of `inline`,
+    as `write_inline` sets it in `family` at `size_pt`, `bold` in a header.
     """
-    parts = []
-    for c in (inline_token.children or []):
-      if c.type in ("text", "code_inline"):
-        parts.append(c.content)
-      elif c.type == "footnote_ref":
-        parts.append(f"[{(c.meta or {}).get('label') or ''}]")
-      elif c.type == "math_inline":
-        # Tables take plain strings, so LaTeX stays in `$...$` notation.
-        parts.append(f"${c.content}$")
-      elif c.type == "image":
-        # A cell of text and pictures holds a string: the picture cannot travel, its alt can
-        parts.append(f"[{(c.content or '').strip() or get_attr(c, 'src')}]")
-      elif c.type == "softbreak": parts.append(" ")
-      elif c.type == "hardbreak" or html_tag(c) in BREAK: parts.append("\n")
-    return "".join(parts)
+    s = self.style
+    words, lines = [0.0], [0.0]
+    for c, look in self._styled(inline):
+      if c.type == "hardbreak":
+        words.append(0.0)
+        lines.append(0.0)
+        continue
+      face, size = family, size_pt
+      if look["code"] or c.type == "code_inline":
+        face, size = s.font_mono, size_pt * Defaults.CODE_SIZE_RATIO
+      widths = self._word_widths(c, face, size, bold or look["bold"])
+      words[-1] += widths[0] # it goes on with the word before, as in `**W**ord`
+      words += widths[1:]
+      lines[-1] += sum(widths) + (len(widths) - 1) * text_width_mm(" ", face, size)
+    return max(words), max(lines)
+
+  def _word_widths(self, c:Token, family:str, size_pt:float, bold:bool) -> list[float]:
+    """mm of each word `c` sets in a line, an image or a formula being one."""
+    if c.type == "image":
+      info = self._image_info(c)
+      if info: return [self._inline_size(info, size_pt)[0]]
+    if c.type == "math_inline":
+      try:
+        signs = "".join(t.text or "" for t in latex_to_omath(c.content).iter(qn("m:t")))
+        gaps = sum(category(sign) == "Sm" for sign in signs) * size_pt / 2 # half an em each
+        return [text_width_mm(signs, "Cambria", size_pt) + gaps * Unit.PT]
+      except (MathConversionError, RecursionError):
+        picture = render_math_png(c.content, size_pt)
+        if picture: return [picture[1]]
+    return [text_width_mm(word, family, size_pt, bold) for word in _text(c).split(" ")]
 
 #------------------------------------------------------------------------------------------ Helpers
+
+# What opens and closes emphasis in a line, by the word `DOCX.text()` knows it under
+_EMPHASIS = {"strong": "bold", "em": "italic", "s": "strike"}
+
+def _text(c:Token) -> str:
+  """The text `c` sets in a line: a note's mark, `[alt]` for an image that will not load."""
+  if c.type == "footnote_ref": return f"[{(c.meta or {}).get('label') or ''}]"
+  if c.type == "image": return f"[{c.content or get_attr(c, 'src') or ''}]"
+  return c.content
+
+def _warn_formula(latex:str, why:Exception):
+  """Say that `latex` goes out as its source, `why` telling what Word's equations lack for it."""
+  if find_spec("matplotlib") is None:
+    why = f"{why}, and drawing it as a picture needs pip install docmarq[math]"
+  warn_user(f"formula `{' '.join(latex.split())[:60]}` left as code: {why}")
 
 def _check_style(style:MarkdownStyle):
   """Fail on a value of `style` the engine cannot write, before anything is written."""

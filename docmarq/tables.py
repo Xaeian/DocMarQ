@@ -7,6 +7,7 @@ Column widths come from content, HTML-style, and go out as a fixed layout:
 Word's own autofit lays a table out differently in every renderer.
 The rest is what Word doesn't hand us: zebra striping, header shading, borders, cell padding.
 """
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NamedTuple
 from docx.shared import Mm
@@ -41,6 +42,18 @@ class TablePicture:
   height: float
   low: float
   high: float
+
+@dataclass
+class TableText:
+  """
+  Text of more than one look a table cell holds, for `DOCX.table`: a string takes the cell's.
+  `write()` sets it in the open paragraph, by `text()` and the other calls of the document.
+  `extent(family, size_pt, bold)` gives mm of its widest word and of its longest line, set so.
+  """
+  write: Callable[[], None]
+  extent: Callable[[str, float, bool], tuple[float, float]]
+
+TableCell = str|TablePicture|TableText # what a cell of `DOCX.table` holds
 
 def content_widths(
   rows:list[list], total:float, pad:float,
@@ -81,6 +94,7 @@ def _ask(cell, family:str, size_pt:float, bold:bool) -> "_Cell":
   """What `cell` asks of its column: a picture its range, text its widest word and longest line."""
   if isinstance(cell, TablePicture):
     return _Cell(cell.low, cell.high, True, cell.height / cell.width if cell.width > 0 else None)
+  if isinstance(cell, TableText): return _Cell(*cell.extent(family, size_pt, bold))
   low = high = 0.0
   for line in str(cell).split("\n"):
     high = max(high, text_width_mm(line, family, size_pt, bold))
@@ -519,6 +533,4 @@ def set_table_widths(tbl, col_widths_mm:list[float], left_pad_mm:float=0):
   tbl_el.insert(list(tbl_el).index(tbl_pr) + 1, new_grid)
   # Also set each cell width so cell-level overrides are consistent.
   for row in tbl.rows:
-    for i, w_mm in enumerate(col_widths_mm):
-      if i < len(row.cells):
-        row.cells[i].width = Mm(w_mm)
+    for cell, w_mm in zip(row.cells, col_widths_mm): cell.width = Mm(w_mm)

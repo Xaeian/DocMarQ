@@ -8,6 +8,7 @@ A long URL never squeezes the columns beside it.
 """
 
 import pytest
+from PIL import ImageFont
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from conftest import MARGIN, docx_grid_mm
 from docmarq import DOCX
@@ -65,6 +66,13 @@ def bold_measures_wider():
   assert text_width_mm("Kolumna", "NoSuchFamily", SIZE, bold=True) > regular
 
 #------------------------------------------------------------------------------------------- Solver
+
+def a_word_is_measured_once_however_many_cells_hold_it(grid, monkeypatch):
+  asked, measure = [], ImageFont.FreeTypeFont.getlength
+  monkeypatch.setattr(ImageFont.FreeTypeFont, "getlength",
+    lambda face, text: asked.append(text) or measure(face, text))
+  grid("| a |\n|---|\n" + "| repeated |\n" * 20)
+  assert asked.count("repeated") <= 1 # none where no face is installed
 
 def spare_room_goes_to_growing_columns():
   assert _fit_columns([5, 5], [10, 20], 40, [1]) == pytest.approx([10, 30])
